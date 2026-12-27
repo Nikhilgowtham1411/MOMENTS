@@ -73,7 +73,7 @@ fun Movie(store: Store, onBack: () -> Unit, onPerson: (String) -> Unit, onChat: 
             if (who2 == null) Text("Waiting for invites…", color = Dim)
             else {
                 Text("New invite", color = Pop, fontWeight = FontWeight.Bold)
-                PersonRow(who2.name, "${who2.theatre} • ~${who2.km} km", who2.card) { onPerson(who2.name) }
+                PersonRow(who2.name, who2.theatre, who2.card) { onPerson(who2.name) }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     BigButton("Accept", Modifier.weight(1f)) { open = false; invite = null; store.openChat(who2.name); onChat(who2.name) }
                     BigButton("Decline", Modifier.weight(1f), Panel, Color.White) { invite = "" }
@@ -91,7 +91,7 @@ fun Movie(store: Store, onBack: () -> Unit, onPerson: (String) -> Unit, onChat: 
             found.forEach { person ->
                 var offered by rememberSaveable(person.name) { mutableStateOf(false) }
                 LaunchedEffect(offered) { if (offered) { delay(2000); store.openChat(person.name); offered = false; onChat(person.name) } }
-                PersonRow(person.name, "${person.theatre} • ~${person.km} km", person.card) { onPerson(person.name) }
+                PersonRow(person.name, person.theatre, person.card) { onPerson(person.name) }
                 if (!person.theatre.equals(theatre.trim(), true)) Text("Different theatre: plan to meet before or after the show.", color = Rose, fontSize = 12.sp)
                 BigButton(if (offered) "Popcorn sent…" else "🍿 Offer popcorn") { offered = true }
             }

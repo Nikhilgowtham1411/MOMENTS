@@ -14,7 +14,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 @Composable
-private fun Line(text: String) = Text(text, Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Panel).padding(14.dp), color = Color.White)
+private fun Line(text: String) = Text(text, Modifier.fillMaxWidth().glass(18).padding(14.dp), color = Color.White)
 
 @Composable
 fun ActivityScreen(store: Store, onBack: () -> Unit, onPerson: (String) -> Unit) {
@@ -39,9 +39,7 @@ fun ActivityScreen(store: Store, onBack: () -> Unit, onPerson: (String) -> Unit)
                 liked.forEach { PostCard(store, it, onPerson) }
             }
             else -> {
-                Text("Who can see me in Nearby", color = Color.White, fontSize = 17.sp)
-                Choices(listOf("Everyone", "Women", "Men", "Hide me"), store.visibility) { store.setSeenBy(it) }
-                Text("Saved for later: it takes effect when real accounts are added.", color = Dim, fontSize = 12.sp)
+                NearbySettings(store)
                 Text("Blocked", color = Color.White, fontSize = 17.sp)
                 if (store.blocked.isEmpty()) Text("No one", color = Dim)
                 store.blocked.toList().forEach { n ->

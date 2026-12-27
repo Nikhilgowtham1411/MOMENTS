@@ -15,6 +15,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -25,10 +29,10 @@ import androidx.compose.ui.unit.sp
 
 @Composable
 private fun Tile(title: String, sub: String, icon: ImageVector, a: Color, b: Color, modifier: Modifier, onClick: () -> Unit) {
-    Column(modifier.clip(RoundedCornerShape(24.dp)).background(Brush.linearGradient(listOf(a, b))).clickable(onClick = onClick).padding(16.dp)) {
+    Column(modifier.clip(RoundedCornerShape(topStart = 40.dp, topEnd = 14.dp, bottomEnd = 40.dp, bottomStart = 14.dp)).background(Brush.linearGradient(listOf(a, b))).clickable(onClick = onClick).padding(16.dp)) {
         Icon(icon, null, tint = Color.White)
         Spacer(Modifier.height(14.dp))
-        Text(title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Text(title, color = Color.White, fontSize = 22.sp, fontFamily = Serif, fontWeight = FontWeight.SemiBold)
         Text(sub, color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp)
     }
 }
@@ -41,27 +45,19 @@ fun Bell(store: Store, onClick: () -> Unit) {
 }
 
 @Composable
-fun Home(store: Store, onMovie: () -> Unit, onNearby: () -> Unit, onActivity: () -> Unit, onPerson: (String) -> Unit) {
+fun Hub(store: Store, onMovie: () -> Unit, onActivity: () -> Unit) {
     var building by remember { mutableStateOf<String?>(null) }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { TopBar("Moments") { Bell(store, onActivity) } }
-        item { Tile("Movie", "Find company for today's show", Icons.Default.Movie, Color(0xFFD98A1F), Color(0xFFC8425A), Modifier.fillMaxWidth(), onMovie) }
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Tile("Events", "Coming soon", Icons.Default.Celebration, Color(0xFF6B45C6), Color(0xFF3A2A78), Modifier.weight(1f)) { building = "Events" }
-                Tile("Travel", "Coming soon", Icons.Default.Train, Color(0xFF1F7F86), Color(0xFF174260), Modifier.weight(1f)) { building = "Travel" }
-            }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        TopBar("Moments") { Bell(store, onActivity) }
+        Text("what's the plan today?", color = Pop, fontFamily = FontFamily.Cursive, fontSize = 26.sp)
+        Tile("Movie", "Find company for today's show", Icons.Default.Movie, Color(0xFFD9704A), Color(0xFF8E2C63), Modifier.fillMaxWidth(), onMovie)
+        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Tile("Events", "Coming soon", Icons.Default.Celebration, Color(0xFF7A3FB0), Color(0xFF34205E), Modifier.weight(1f).rotate(-2f)) { building = "Events" }
+            Tile("Travel", "Coming soon", Icons.Default.Train, Color(0xFF2C7D86), Color(0xFF1B2E5C), Modifier.weight(1f).rotate(2f)) { building = "Travel" }
         }
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Nearby now", Modifier.weight(1f), color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                TextButton(onNearby) { Text("See all", color = Pop) }
-            }
-        }
-        items(samplePeople.filter { it.name !in store.blocked }, key = { it.name }) { PersonRow(it.name, "~${it.km} km • sample profile", it.card) { onPerson(it.name) } }
     }
     building?.let { title ->
-        AlertDialog(onDismissRequest = { building = null }, containerColor = Panel,
+        AlertDialog(onDismissRequest = { building = null }, containerColor = Sheet,
             confirmButton = { TextButton({ building = null }) { Text("Got it", color = Pop) } },
             title = { Text("$title is still being built") },
             text = { Text("Under process. Safety precautions when meeting people:\n\n• Meet only in public places\n• Tell a friend where you are going\n• Never share OTP, ticket QR, PNR or home address\n• Don't send money to anyone\n• Leave and report if you feel unsafe") })
@@ -71,9 +67,9 @@ fun Home(store: Store, onMovie: () -> Unit, onNearby: () -> Unit, onActivity: ()
 @Composable
 fun Feed(store: Store, onActivity: () -> Unit, onPerson: (String) -> Unit) {
     var writing by remember { mutableStateOf(false) }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { TopBar("Moments") { Bell(store, onActivity) } }
-        item { BigButton("+ New moment") { writing = true } }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        item { TopBar("Home") { Bell(store, onActivity) } }
+        item { BigButton("+ Share a moment") { writing = true } }
         items(store.posts.filter { it.author !in store.blocked }, key = { it.id }) { PostCard(store, it, onPerson) }
     }
     if (writing) NewPost(store) { writing = false }
@@ -84,7 +80,7 @@ private fun NewPost(store: Store, close: () -> Unit) {
     var text by remember { mutableStateOf("") }
     var photo by remember { mutableStateOf("") }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { u -> if (u != null) photo = store.keep(u, "post") }
-    AlertDialog(onDismissRequest = close, containerColor = Panel,
+    AlertDialog(onDismissRequest = close, containerColor = Sheet,
         title = { Text("New post") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -112,7 +108,7 @@ fun PostCard(store: Store, post: Post, onPerson: (String) -> Unit) {
         if (n == null) store.posts.removeAt(i) else store.posts[i] = n
         store.savePosts()
     }
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Panel).padding(14.dp)) {
+    Column(Modifier.fillMaxWidth().glass(28).padding(16.dp)) {
         Text(if (post.mine) store.card.name else post.author, Modifier.clickable { onPerson(if (post.mine) "" else post.author) }, color = Pop, fontWeight = FontWeight.Bold)
         if (post.text.isNotEmpty()) Text(post.text, Modifier.padding(top = 6.dp), color = Color.White)
         rememberPhoto(post.photo)?.let { Image(it, null, Modifier.padding(top = 8.dp).fillMaxWidth().height(220.dp).clip(RoundedCornerShape(14.dp)), contentScale = ContentScale.Crop) }

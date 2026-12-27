@@ -19,6 +19,15 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -29,9 +38,13 @@ class MainActivity : ComponentActivity() {
         val bars = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         enableEdgeToEdge(bars, bars)
         val store = Store(applicationContext)
+        Updates.schedule(applicationContext)
         setContent {
             MaterialTheme(darkColorScheme(primary = Pop, onPrimary = Ink, background = Ink, surface = Panel, onSurface = Color.White)) {
-                Surface(Modifier.fillMaxSize(), color = Ink, contentColor = Color.White) { App(store) }
+                Surface(Modifier.fillMaxSize(), color = Ink, contentColor = Color.White) {
+                    Box(Modifier.fillMaxSize().backdrop(store.card)) { App(store) }
+                    UpdatePrompt()
+                }
             }
         }
     }
@@ -58,24 +71,18 @@ private fun App(store: Store) {
             1 -> Box(Modifier.safeDrawingPadding()) { Auth(store) }
             else -> {
                 BackHandler(stack.size > 1) { back() }
-                Scaffold(containerColor = Ink, bottomBar = {
-                    if (route in tabs.map { it.first }) NavigationBar(containerColor = Panel) {
-                        tabs.forEach { (r, label, icon) ->
-                            NavigationBarItem(route == r, { tab(r) },
-                                { Icon(icon, null) }, label = { Text(label, maxLines = 1, fontSize = 11.sp) },
-                                colors = NavigationBarItemDefaults.colors(selectedIconColor = Ink, indicatorColor = Pop, selectedTextColor = Pop, unselectedIconColor = Dim, unselectedTextColor = Dim))
-                        }
-                    }
+                Scaffold(containerColor = Color.Transparent, contentColor = Color.White, bottomBar = {
+                    if (route in tabs.map { it.first }) Dock(tabs, route, ::tab)
                 }) { pad ->
                     AnimatedContent(route, Modifier.padding(pad).consumeWindowInsets(pad).imePadding(), transitionSpec = {
-                        (slideInHorizontally(tween(280)) { it / 5 } + fadeIn(tween(280))) togetherWith fadeOut(tween(180))
+                        fadeIn(tween(160)) togetherWith fadeOut(tween(90))
                     }, label = "route") { r ->
                         holder.SaveableStateProvider(r) {
                             when {
-                                r == "home" -> Home(store, { go("movie") }, { tab("nearby") }, { go("activity") }, ::person)
+                                r == "home" -> Feed(store, { go("activity") }, ::person)
                                 r == "chats" -> Chats(store, { go("activity") }) { go("chat:$it") }
                                 r == "nearby" -> Nearby(store, { go("activity") }, ::person) { go("chat:$it") }
-                                r == "moments" -> Feed(store, { go("activity") }, ::person)
+                                r == "moments" -> Hub(store, { go("movie") }, { go("activity") })
                                 r == "me" -> CardWeb(store, null) { go("activity") }
                                 r == "activity" -> ActivityScreen(store, ::back, ::person)
                                 r == "movie" -> Movie(store, ::back, ::person) { go("chat:$it") }
@@ -85,6 +92,25 @@ private fun App(store: Store) {
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/** Floating glass dock with Nearby raised in the middle. */
+@Composable
+private fun Dock(tabs: List<Triple<String, String, androidx.compose.ui.graphics.vector.ImageVector>>, route: String, onTab: (String) -> Unit) {
+    Row(Modifier.navigationBarsPadding().padding(horizontal = 14.dp, vertical = 8.dp).fillMaxWidth()
+        .background(Color(0xE61A0A22), RoundedCornerShape(36.dp)).border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(36.dp)).padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        tabs.forEach { (r, label, icon) ->
+            val on = route == r
+            Column(Modifier.weight(1f).clickable(remember { MutableInteractionSource() }, null) { onTab(r) }, horizontalAlignment = Alignment.CenterHorizontally) {
+                val big = r == "nearby"
+                Box(Modifier.size(if (big) 50.dp else 32.dp).clip(CircleShape)
+                    .background(if (big) Brush.linearGradient(listOf(Color(0xFFFFC9A8), Color(0xFFFF6F91))) else SolidColor(if (on) Color(0x33FFB08F) else Color.Transparent)),
+                    contentAlignment = Alignment.Center) { Icon(icon, label, tint = if (big) Ink else if (on) Pop else Dim) }
+                Text(label, color = if (on) Pop else Dim, fontSize = 10.sp, maxLines = 1)
             }
         }
     }

@@ -12,6 +12,11 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -19,16 +24,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-val Ink = Color(0xFF100E16)
-val Panel = Color(0xFF1D1A27)
-val Pop = Color(0xFFFFD45A)
-val Rose = Color(0xFFF0606A)
-val Dim = Color(0xFFA9A3B8)
+val Ink = Color(0xFF1C0B26)
+val Panel = Color(0x1AFFFFFF)
+val Sheet = Color(0xFF2C1433)
+val Pop = Color(0xFFFFB08F)
+val Rose = Color(0xFFFF7A8F)
+val Dim = Color(0xFFC9B8D0)
+val Serif = androidx.compose.ui.text.font.FontFamily.Serif
 
 @Composable
 fun BigButton(text: String, modifier: Modifier = Modifier, color: Color = Pop, content: Color = Ink, onClick: () -> Unit) {
-    Button(onClick, modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(18.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = color, contentColor = content)) {
+    val fill = if (color == Pop) Modifier.background(Brush.linearGradient(listOf(Color(0xFFFFC9A8), Color(0xFFFF7E73))), RoundedCornerShape(50)) else Modifier
+    Button(onClick, modifier.fillMaxWidth().height(52.dp).then(fill), shape = RoundedCornerShape(50),
+        colors = ButtonDefaults.buttonColors(containerColor = if (color == Pop) Color.Transparent else color, contentColor = content)) {
         Text(text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
     }
 }
@@ -37,7 +45,7 @@ fun BigButton(text: String, modifier: Modifier = Modifier, color: Color = Pop, c
 fun TopBar(title: String, onBack: (() -> Unit)? = null, actions: @Composable RowScope.() -> Unit = {}) {
     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
         if (onBack != null) IconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
-        Text(title, Modifier.weight(1f).padding(start = 8.dp), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        Text(title, Modifier.weight(1f).padding(start = 8.dp), color = Color.White, fontSize = 28.sp, fontFamily = Serif, fontWeight = FontWeight.SemiBold)
         actions()
     }
 }
@@ -74,6 +82,18 @@ fun rememberPhoto(path: String): ImageBitmap? = remember(path) {
         BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = s })?.asImageBitmap()
     }.getOrNull()
 }
+
+/** The app wears the colours of the owner's ID card. */
+fun Modifier.backdrop(c: CardStyle): Modifier = drawWithCache {
+    val a = Color(c.bgColors[0]); val b = Color(c.bgColors[1]); val d = Color(c.bgColors[2])
+    fun dark(x: Color, keep: Float) = lerp(Color(0xFF12071A), x, keep)
+    val base = Brush.verticalGradient(listOf(dark(a, 0.8f), dark(b, 0.5f), dark(a, 0.6f)))
+    val top = Brush.radialGradient(listOf(d.copy(alpha = 0.30f), Color.Transparent), Offset(0f, size.height * 0.12f), size.width * 0.9f)
+    val side = Brush.radialGradient(listOf(d.copy(alpha = 0.24f), Color.Transparent), Offset(size.width, size.height * 0.62f), size.width * 0.9f)
+    onDrawBehind { drawRect(base); drawRect(top); drawRect(side) }
+}
+
+fun Modifier.glass(r: Int = 24): Modifier = clip(RoundedCornerShape(r.dp)).background(Panel).border(1.dp, Color(0x2EFFFFFF), RoundedCornerShape(r.dp))
 
 fun sharePlan(ctx: Context, text: String) {
     val i = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)

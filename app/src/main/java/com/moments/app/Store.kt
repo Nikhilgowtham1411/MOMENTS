@@ -58,13 +58,23 @@ data class CardStyle(
 }
 
 data class Post(val id: Long, val author: String, val text: String, val photo: String = "", val likes: Int = 0, val liked: Boolean = false, val mine: Boolean = false)
-data class Msg(val mine: Boolean, val text: String)
-data class Person(val name: String, val gender: String, val km: Int, val theatre: String, val card: CardStyle)
+data class Msg(val mine: Boolean, val text: String, val at: Long = System.currentTimeMillis())
+/** [openCard] is false for people who only accept stranger messages. */
+data class Person(val name: String, val gender: String, val km: Int, val theatre: String, val card: CardStyle, val openCard: Boolean = true) {
+    val interests get() = card.tags.split(",").map { it.trim() }
+}
+
+val allInterests = listOf("Movies", "Music", "Travel", "Food", "Sci-Fi", "Action", "Comedy", "Drama", "Books", "Gaming", "Cricket", "Tech")
+
+private fun sample(name: String, vibe: String, tags: String, a: Long, b: Long, c: Long) =
+    CardStyle(name, vibe, "", tags, "", listOf(a, b, c), 3, showMusic = false)
 
 val samplePeople = listOf(
-    Person("CineMaya", "Woman", 4, "Arcadia Cinemas", CardStyle("CineMaya", "Sci-fi and caramel popcorn", "one more show", "Sci-Fi, Travel, Food", "🚀 🍿", listOf(0xFF0F2027, 0xFF2C5364, 0xFF6DD5C3), 3, accent = 0xFF9FF3E0, showMusic = false)),
-    Person("ReelArjun", "Man", 4, "Arcadia Cinemas", CardStyle("ReelArjun", "First day first show fan", "whistles ready", "Action, Comedy, Music", "🔥 🎬", listOf(0xFF3A0D0D, 0xFFB23A2B, 0xFFFFA04A), 3, shape = 1, font = 1, showMusic = false)),
-    Person("MovieBee", "Woman", 8, "Rivermere Movies", CardStyle("MovieBee", "Quiet films, loud laughs", "stay for the credits", "Drama, Animation, Books", "🐝 📚", listOf(0xFF1D1B3A, 0xFF5B4B8A, 0xFFB9A5E2), 2, shape = 2, font = 3, showMusic = false)),
+    Person("CineMaya", "Woman", 4, "Arcadia Cinemas", sample("CineMaya", "Sci-fi and caramel popcorn", "Sci-Fi, Travel, Food", 0xFF0F2027, 0xFF2C5364, 0xFF6DD5C3)),
+    Person("ReelArjun", "Man", 4, "Arcadia Cinemas", sample("ReelArjun", "First day first show fan", "Action, Comedy, Music", 0xFF3A0D0D, 0xFFB23A2B, 0xFFFFA04A)),
+    Person("MovieBee", "Woman", 8, "Rivermere Movies", sample("MovieBee", "Quiet films, loud laughs", "Drama, Books, Movies", 0xFF1D1B3A, 0xFF5B4B8A, 0xFFB9A5E2), false),
+    Person("PixelRavi", "Man", 8, "Rivermere Movies", sample("PixelRavi", "Late night gamer", "Gaming, Tech, Cricket", 0xFF07131F, 0xFF1D4E89, 0xFF63C7FF)),
+    Person("ChaiSita", "Woman", 9, "Arcadia Cinemas", sample("ChaiSita", "Chai, songs, long walks", "Music, Food, Travel", 0xFF2A0E1C, 0xFF9D2F63, 0xFFFFB3C8), false),
 )
 
 class Store(private val ctx: Context) {
@@ -80,11 +90,16 @@ class Store(private val ctx: Context) {
     val following = mutableStateListOf<String>()
     val notes = mutableStateListOf<String>()
     var unread by mutableStateOf(p.getInt("unread", 0)); private set
-    /** 0 everyone, 1 women, 2 men, 3 hidden. */
-    var visibility by mutableStateOf(p.getInt("vis", 3)); private set
+    var showNearby by mutableStateOf(p.getBoolean("showNearby", false)); private set
+    var fullCard by mutableStateOf(p.getBoolean("fullCard", false)); private set
+    var ttl by mutableStateOf(p.getInt("ttl", 120)); private set
+    val interests = mutableStateListOf<String>()
+    val friends = mutableStateListOf<String>()
 
     init {
         following.addAll(p.getStringSet("following", emptySet())!!)
+        friends.addAll(p.getStringSet("friends", emptySet())!!)
+        interests.addAll(p.getStringSet("interests", setOf("Movies", "Music"))!!)
         runCatching { val a = JSONArray(p.getString("notes", "[]")); for (i in 0 until a.length()) notes.add(a.getString(i)) }
         blocked.addAll(p.getStringSet("blocked", emptySet())!!)
         val saved = p.getString("posts", null)
@@ -99,8 +114,9 @@ class Store(private val ctx: Context) {
         ))
         runCatching {
             val o = JSONObject(p.getString("chats", "{}")!!)
-            o.keys().forEach { k -> val a = o.getJSONArray(k); chats[k] = List(a.length()) { Msg(a.getJSONObject(it).getBoolean("m"), a.getJSONObject(it).getString("t")) } }
+            o.keys().forEach { k -> val a = o.getJSONArray(k); chats[k] = List(a.length()) { Msg(a.getJSONObject(it).getBoolean("m"), a.getJSONObject(it).getString("t"), a.getJSONObject(it).optLong("at", System.currentTimeMillis())) } }
         }
+        purge()
     }
 
     fun notify(text: String) {
@@ -114,7 +130,34 @@ class Store(private val ctx: Context) {
         if (name in following) following.remove(name) else { following.add(name); notify("You followed $name") }
         p.edit().putStringSet("following", following.toSet()).apply()
     }
-    fun setSeenBy(v: Int) { visibility = v; p.edit().putInt("vis", v).apply() }
+    fun setNearby(show: Boolean, full: Boolean, minutes: Int) {
+        showNearby = show; fullCard = full; ttl = minutes
+        p.edit().putBoolean("showNearby", show).putBoolean("fullCard", full).putInt("ttl", minutes).apply()
+        purge()
+    }
+    fun toggleInterest(i: String) {
+        if (!interests.remove(i)) interests.add(i)
+        p.edit().putStringSet("interests", interests.toSet()).apply()
+    }
+    fun addFriend(name: String) {
+        if (name in friends) return
+        friends.add(name); p.edit().putStringSet("friends", friends.toSet()).apply()
+        notify("$name (sample) accepted your friend request")
+    }
+    /** Stranger messages disappear after the chosen time. Friends' messages stay. */
+    fun purge() {
+        val limit = System.currentTimeMillis() - ttl * 60_000L
+        var changed = false
+        chats.keys.toList().forEach { k ->
+            if (k in friends) return@forEach
+            val old = chats[k] ?: return@forEach
+            val kept = old.filter { it.at >= limit }
+            if (kept.size != old.size) { chats[k] = kept; changed = true }
+        }
+        if (changed) saveChats()
+    }
+    /** Test entry without an account; the screen asks for 18+ first. */
+    fun skipLogin() { p.edit().putBoolean("in", true).apply(); loggedIn = true }
     fun unblock(name: String) { blocked.remove(name); p.edit().putStringSet("blocked", blocked.toSet()).apply() }
 
     /** Called when the card editor saves, so that lists show the same colours and photo. */
@@ -166,14 +209,15 @@ class Store(private val ctx: Context) {
     fun openChat(to: String) { if (to !in chats) { chats[to] = emptyList(); saveChats() } }
     private fun saveChats() {
         val o = JSONObject()
-        chats.forEach { (k, v) -> o.put(k, JSONArray(v.map { JSONObject().put("m", it.mine).put("t", it.text) })) }
+        chats.forEach { (k, v) -> o.put(k, JSONArray(v.map { JSONObject().put("m", it.mine).put("t", it.text).put("at", it.at) })) }
         p.edit().putString("chats", o.toString()).apply()
     }
 
     fun block(name: String) {
         if (name !in blocked) blocked.add(name)
         chats.remove(name); saveChats()
-        following.remove(name)
+        following.remove(name); friends.remove(name)
+        p.edit().putStringSet("friends", friends.toSet()).apply()
         p.edit().putStringSet("following", following.toSet()).apply()
         p.edit().putStringSet("blocked", blocked.toSet()).apply()
     }

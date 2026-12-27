@@ -2,9 +2,13 @@
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <title>Moments Card</title>
-<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Playfair+Display:ital,wght@0,400;0,500;0,600;0,800;1,500&family=Caveat:wght@500;700&family=Pacifico&family=Space+Grotesk:wght@400;600;700&family=Bebas+Neue&family=Dancing+Script:wght@500;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
 <style>
+@font-face{font-family:'Inter';font-weight:400;font-display:swap;src:url(fonts/inter-400.woff2) format('woff2')}
+@font-face{font-family:'Inter';font-weight:600;font-display:swap;src:url(fonts/inter-600.woff2) format('woff2')}
+@font-face{font-family:'Playfair Display';font-weight:500;font-display:swap;src:url(fonts/playfair-display-500.woff2) format('woff2')}
+@font-face{font-family:'Playfair Display';font-weight:600;font-display:swap;src:url(fonts/playfair-display-600.woff2) format('woff2')}
+@font-face{font-family:'Caveat';font-weight:500;font-display:swap;src:url(fonts/caveat-500.woff2) format('woff2')}
+@font-face{font-family:'Caveat';font-weight:700;font-display:swap;src:url(fonts/caveat-700.woff2) format('woff2')}
 :root{--coral:#ff8a6b;--peach:#ffd9c7;--glass:rgba(255,255,255,.1);--glass-b:rgba(255,255,255,.22);--inv:1;--sat:env(safe-area-inset-top,0px);--sab:env(safe-area-inset-bottom,0px);--pbg:#1a0b22}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;background:#080210;color:#fff;font-family:Inter,system-ui,sans-serif;overflow:hidden}
@@ -137,6 +141,7 @@ select option{color:#000}textarea{resize:vertical;min-height:62px}
 .banner{flex:1;font:600 13px Inter;display:flex;align-items:center;gap:8px;color:#ffd9c7}
 @media (min-width:481px){#app{border-left:1px solid rgba(255,255,255,.1);border-right:1px solid rgba(255,255,255,.1)}}
 .fixedbox{display:none}#secBody{padding-bottom:18px}
+.mode-view *{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
 </style></head><body>
 <div id="app" class="mode-edit">
  <header id="topbar"></header>

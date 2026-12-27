@@ -41,6 +41,11 @@ fun Auth(store: Store) {
         if (error.isEmpty()) store.register(id, pass, name, genders[gender])
     }
 
+    var skip by remember { mutableStateOf(false) }
+    if (skip) AlertDialog(onDismissRequest = { skip = false }, containerColor = Sheet,
+        title = { Text("Are you 18 or older?") }, text = { Text("Moments lets you chat with strangers, so it is only for adults.") },
+        confirmButton = { TextButton({ store.skipLogin() }) { Text("Yes, I am 18+", color = Pop) } },
+        dismissButton = { TextButton({ skip = false }) { Text("No", color = Dim) } })
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Spacer(Modifier.height(48.dp))
         Text("Moments", color = Color.White, fontSize = 38.sp, fontWeight = FontWeight.Bold)
@@ -56,6 +61,7 @@ fun Auth(store: Store) {
         if (error.isNotEmpty()) Text(error, color = Rose)
         BigButton(if (register) "Register" else "Log in") { submit() }
         TextButton({ register = !register; error = "" }) { Text(if (register) "I already have an account" else "Create new account", color = Pop) }
+        TextButton({ skip = true }) { Text("Skip for now", color = Color.White) }
         Text("Test build: your account is saved only on this phone.", color = Dim, fontSize = 12.sp)
     }
 }

@@ -31,7 +31,7 @@ fun Chats(store: Store, onActivity: () -> Unit, onChat: (String) -> Unit) {
         if (store.chats.isEmpty()) Text("No chats yet. Offer popcorn or accept an invite in Movie.", color = Dim)
         store.chats.keys.sorted().forEach { name ->
             val person = samplePeople.firstOrNull { it.name == name } ?: return@forEach
-            PersonRow(name, store.chats[name]?.lastOrNull()?.text ?: "Say hi", person.card) { onChat(name) }
+            PersonRow(name, store.chats[name]?.lastOrNull()?.text ?: if (name in store.friends) "Say hi" else "Stranger chat", person.card) { onChat(name) }
         }
     }
 }
@@ -44,6 +44,11 @@ fun ChatThread(store: Store, name: String, onBack: () -> Unit, onPerson: () -> U
     var menu by remember { mutableStateOf(false) }
     var metDone by remember(name) { mutableStateOf(store.hasMet(name)) }
     val list = rememberLazyListState()
+    val friend = name in store.friends
+    var asked by rememberSaveable(name) { mutableStateOf(false) }
+    val canSeeCard = friend || samplePeople.firstOrNull { it.name == name }?.openCard == true
+    LaunchedEffect(asked) { if (asked && !friend) { delay(3000); store.addFriend(name) } }
+    LaunchedEffect(name) { while (true) { store.purge(); delay(30_000) } }
     LaunchedEffect(msgs.size) {
         if (msgs.isNotEmpty()) list.animateScrollToItem(msgs.size - 1)
         if (msgs.lastOrNull()?.mine == true) {
@@ -53,8 +58,8 @@ fun ChatThread(store: Store, name: String, onBack: () -> Unit, onPerson: () -> U
     }
     Column(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
         TopBar(name, onBack) {
-            IconButton(onPerson) { Icon(Icons.Default.Badge, "ID card", tint = Color.White) }
-            IconButton({ sharePlan(ctx, "I'm meeting a new friend ($name on Moments) at a movie. I'll message you after. Please check on me if I don't.") }) { Icon(Icons.Default.Shield, "Share my plan", tint = Pop) }
+            if (canSeeCard) IconButton(onPerson) { Icon(Icons.Default.Badge, "ID card", tint = Color.White) }
+            IconButton({ sharePlan(ctx, "I'm meeting a new friend ($name on Moments). I'll message you after. Please check on me if I don't.") }) { Icon(Icons.Default.Shield, "Share my plan", tint = Pop) }
             Box {
                 IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "More", tint = Color.White) }
                 DropdownMenu(menu, { menu = false }) {
@@ -62,11 +67,14 @@ fun ChatThread(store: Store, name: String, onBack: () -> Unit, onPerson: () -> U
                 }
             }
         }
-        Text("🍿 Meet at the popcorn counter at interval", Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Panel).padding(12.dp), color = Pop)
+        Row(Modifier.fillMaxWidth().glass(18).padding(start = 14.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(if (friend) "You are friends ✨" else "Stranger chat • vanishes after ${ttlLabel(store.ttl)}", Modifier.weight(1f).padding(vertical = 12.dp), color = Pop, fontSize = 13.sp)
+            if (!friend) TextButton({ asked = true }, enabled = !asked) { Text(if (asked) "Request sent" else "Add friend", color = Color.White) }
+        }
         LazyColumn(Modifier.weight(1f), list, contentPadding = PaddingValues(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(msgs) { m ->
                 Box(Modifier.fillMaxWidth(), contentAlignment = if (m.mine) Alignment.CenterEnd else Alignment.CenterStart) {
-                    Text(m.text, Modifier.widthIn(max = 280.dp).clip(RoundedCornerShape(16.dp)).background(if (m.mine) Pop else Panel).padding(12.dp), color = if (m.mine) Ink else Color.White)
+                    Text(m.text, Modifier.widthIn(max = 280.dp).clip(RoundedCornerShape(16.dp)).background(if (m.mine) Pop else Color(0x2EFFFFFF)).padding(12.dp), color = if (m.mine) Ink else Color.White)
                 }
             }
         }
