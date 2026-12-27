@@ -34,11 +34,17 @@ private fun Tile(title: String, sub: String, icon: ImageVector, a: Color, b: Col
 }
 
 @Composable
-fun Home(store: Store, onMovie: () -> Unit, onPerson: (String) -> Unit) {
+fun Bell(store: Store, onClick: () -> Unit) {
+    IconButton(onClick) {
+        BadgedBox(badge = { if (store.unread > 0) Badge { Text("${store.unread}") } }) { Icon(Icons.Default.Notifications, "Notifications", tint = Color.White) }
+    }
+}
+
+@Composable
+fun Home(store: Store, onMovie: () -> Unit, onNearby: () -> Unit, onActivity: () -> Unit, onPerson: (String) -> Unit) {
     var building by remember { mutableStateOf<String?>(null) }
-    var writing by remember { mutableStateOf(false) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { TopBar("Moments") }
+        item { TopBar("Moments") { Bell(store, onActivity) } }
         item { Tile("Movie", "Find company for today's show", Icons.Default.Movie, Color(0xFFD98A1F), Color(0xFFC8425A), Modifier.fillMaxWidth(), onMovie) }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -48,17 +54,27 @@ fun Home(store: Store, onMovie: () -> Unit, onPerson: (String) -> Unit) {
         }
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Feed", Modifier.weight(1f), color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                TextButton({ writing = true }) { Text("+ New post", color = Pop) }
+                Text("Nearby now", Modifier.weight(1f), color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                TextButton(onNearby) { Text("See all", color = Pop) }
             }
         }
-        items(store.posts.filter { it.author !in store.blocked }, key = { it.id }) { PostCard(store, it, onPerson) }
+        items(samplePeople.filter { it.name !in store.blocked }, key = { it.name }) { PersonRow(it.name, "~${it.km} km • sample profile", it.card) { onPerson(it.name) } }
     }
     building?.let { title ->
         AlertDialog(onDismissRequest = { building = null }, containerColor = Panel,
             confirmButton = { TextButton({ building = null }) { Text("Got it", color = Pop) } },
             title = { Text("$title is still being built") },
             text = { Text("Under process. Safety precautions when meeting people:\n\n• Meet only in public places\n• Tell a friend where you are going\n• Never share OTP, ticket QR, PNR or home address\n• Don't send money to anyone\n• Leave and report if you feel unsafe") })
+    }
+}
+
+@Composable
+fun Feed(store: Store, onActivity: () -> Unit, onPerson: (String) -> Unit) {
+    var writing by remember { mutableStateOf(false) }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item { TopBar("Moments") { Bell(store, onActivity) } }
+        item { BigButton("+ New moment") { writing = true } }
+        items(store.posts.filter { it.author !in store.blocked }, key = { it.id }) { PostCard(store, it, onPerson) }
     }
     if (writing) NewPost(store) { writing = false }
 }
@@ -88,7 +104,7 @@ private fun NewPost(store: Store, close: () -> Unit) {
 }
 
 @Composable
-private fun PostCard(store: Store, post: Post, onPerson: (String) -> Unit) {
+fun PostCard(store: Store, post: Post, onPerson: (String) -> Unit) {
     fun change(f: (Post) -> Post?) {
         val i = store.posts.indexOfFirst { it.id == post.id }
         if (i < 0) return
@@ -101,7 +117,7 @@ private fun PostCard(store: Store, post: Post, onPerson: (String) -> Unit) {
         if (post.text.isNotEmpty()) Text(post.text, Modifier.padding(top = 6.dp), color = Color.White)
         rememberPhoto(post.photo)?.let { Image(it, null, Modifier.padding(top = 8.dp).fillMaxWidth().height(220.dp).clip(RoundedCornerShape(14.dp)), contentScale = ContentScale.Crop) }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton({ change { it.copy(liked = !it.liked, likes = it.likes + if (it.liked) -1 else 1) } }) {
+            IconButton({ if (!post.liked) store.notify("You liked a post by ${post.author}"); change { it.copy(liked = !it.liked, likes = it.likes + if (it.liked) -1 else 1) } }) {
                 Icon(if (post.liked) Icons.Default.Favorite else Icons.Default.FavoriteBorder, "Like", tint = if (post.liked) Rose else Dim)
             }
             Text("${post.likes}", color = Dim)

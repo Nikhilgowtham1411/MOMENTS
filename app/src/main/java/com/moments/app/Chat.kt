@@ -25,9 +25,9 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
 @Composable
-fun Chats(store: Store, onChat: (String) -> Unit) {
+fun Chats(store: Store, onActivity: () -> Unit, onChat: (String) -> Unit) {
     Column(Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        TopBar("Chats")
+        TopBar("Chats") { Bell(store, onActivity) }
         if (store.chats.isEmpty()) Text("No chats yet. Offer popcorn or accept an invite in Movie.", color = Dim)
         store.chats.keys.sorted().forEach { name ->
             val person = samplePeople.firstOrNull { it.name == name } ?: return@forEach

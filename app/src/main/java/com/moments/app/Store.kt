@@ -77,8 +77,15 @@ class Store(private val ctx: Context) {
     val posts = mutableStateListOf<Post>()
     val chats = mutableStateMapOf<String, List<Msg>>()
     val blocked = mutableStateListOf<String>()
+    val following = mutableStateListOf<String>()
+    val notes = mutableStateListOf<String>()
+    var unread by mutableStateOf(p.getInt("unread", 0)); private set
+    /** 0 everyone, 1 women, 2 men, 3 hidden. */
+    var visibility by mutableStateOf(p.getInt("vis", 3)); private set
 
     init {
+        following.addAll(p.getStringSet("following", emptySet())!!)
+        runCatching { val a = JSONArray(p.getString("notes", "[]")); for (i in 0 until a.length()) notes.add(a.getString(i)) }
         blocked.addAll(p.getStringSet("blocked", emptySet())!!)
         val saved = p.getString("posts", null)
         if (saved != null) runCatching {
@@ -94,6 +101,31 @@ class Store(private val ctx: Context) {
             val o = JSONObject(p.getString("chats", "{}")!!)
             o.keys().forEach { k -> val a = o.getJSONArray(k); chats[k] = List(a.length()) { Msg(a.getJSONObject(it).getBoolean("m"), a.getJSONObject(it).getString("t")) } }
         }
+    }
+
+    fun notify(text: String) {
+        notes.add(0, text)
+        while (notes.size > 50) notes.removeAt(notes.lastIndex)
+        unread++
+        p.edit().putString("notes", JSONArray(notes.toList()).toString()).putInt("unread", unread).apply()
+    }
+    fun readNotes() { unread = 0; p.edit().putInt("unread", 0).apply() }
+    fun toggleFollow(name: String) {
+        if (name in following) following.remove(name) else { following.add(name); notify("You followed $name") }
+        p.edit().putStringSet("following", following.toSet()).apply()
+    }
+    fun setSeenBy(v: Int) { visibility = v; p.edit().putInt("vis", v).apply() }
+    fun unblock(name: String) { blocked.remove(name); p.edit().putStringSet("blocked", blocked.toSet()).apply() }
+
+    /** Called when the card editor saves, so that lists show the same colours and photo. */
+    fun syncCard(colors: List<Long>, photo: ByteArray?) {
+        var c = card.copy(bgColors = colors)
+        if (photo != null) {
+            val f = File(ctx.filesDir, "avatar${photo.contentHashCode()}")
+            if (!f.exists()) f.writeBytes(photo)
+            c = c.copy(photo = f.absolutePath)
+        } else c = c.copy(photo = "")
+        saveCard(c)
     }
 
     private fun hash(s: String, salt: String) = MessageDigest.getInstance("SHA-256").digest((salt + s).toByteArray()).joinToString("") { "%02x".format(it) }
@@ -141,6 +173,8 @@ class Store(private val ctx: Context) {
     fun block(name: String) {
         if (name !in blocked) blocked.add(name)
         chats.remove(name); saveChats()
+        following.remove(name)
+        p.edit().putStringSet("following", following.toSet()).apply()
         p.edit().putStringSet("blocked", blocked.toSet()).apply()
     }
 

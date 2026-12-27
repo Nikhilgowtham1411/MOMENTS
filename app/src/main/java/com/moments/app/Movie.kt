@@ -49,7 +49,7 @@ fun Movie(store: Store, onBack: () -> Unit, onPerson: (String) -> Unit, onChat: 
         }
     }
     LaunchedEffect(open) {
-        if (open && invite == null) { delay(5000); invite = wanted.firstOrNull()?.name }
+        if (open && invite == null) { delay(5000); invite = wanted.firstOrNull()?.name; invite?.let { store.notify("$it (sample) sent you a popcorn invite") } }
     }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
