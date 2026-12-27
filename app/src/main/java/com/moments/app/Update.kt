@@ -83,7 +83,7 @@ class UpdateWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
         val nm = ctx.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel("updates", "App updates", NotificationManager.IMPORTANCE_DEFAULT))
         val tap = PendingIntent.getActivity(ctx, 0, Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP), PendingIntent.FLAG_IMMUTABLE)
-        nm.notify(1, NotificationCompat.Builder(ctx, "updates").setSmallIcon(R.drawable.ic_app)
+        nm.notify(1, NotificationCompat.Builder(ctx, "updates").setSmallIcon(R.drawable.ic_note)
             .setContentTitle("Moments update is ready").setContentText("Tap to update").setContentIntent(tap).setAutoCancel(true).build())
         seen.edit().putLong("told", r.code).apply()
         return Result.success()
