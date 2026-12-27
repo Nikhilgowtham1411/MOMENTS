@@ -97,7 +97,7 @@ private fun App(store: Store) {
                                 r == "home" -> Feed(store, { go("activity") }, ::person) { go("random") }
                                 r == "chats" -> Chats(store, { go("activity") }) { go("chat:$it") }
                                 r == "nearby" -> Nearby(store, { go("activity") }, ::person) { go("chat:$it") }
-                                r == "moments" -> Hub(store, { go("movie") }, { go("activity") }, { go("events") }) { go("random") }
+                                r == "moments" -> Hub(store, { go("movie") }, { go("activity") }, { go("events") })
                                 r == "events" -> Events(store, ::back)
                                 r == "random" -> Random(store, ::back, ::person) { go("chat:$it") }
                                 r == "me" -> CardWeb(store, null) { go("activity") }
