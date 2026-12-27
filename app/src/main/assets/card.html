@@ -570,7 +570,7 @@ function init(){const o=WHO?null:loadSaved();state=o?{canvas:o.canvas,elements:o
  if(document.fonts&&document.fonts.ready)document.fonts.ready.then(()=>{renderAll()});
  }
 init();
-window.__moments={back(){if(mode==='view')return false;if(panel){openPanel(null)}else{save();setMode('view')}return true},get state(){return state},addEl,select,setMode,undo,redo,save,snapshot};
+window.__moments={setAvatar(u){const e=state.elements.find(x=>x.type==='image'&&x.content.frame==='circle');if(!e)return;e.content.src=u;renderAll();commit();syncNative()},back(){if(mode==='view')return false;if(panel){openPanel(null)}else{save();setMode('view')}return true},get state(){return state},addEl,select,setMode,undo,redo,save,snapshot};
 })();
 
 </script></body></html>

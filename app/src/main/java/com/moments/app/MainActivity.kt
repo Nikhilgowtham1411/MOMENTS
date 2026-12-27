@@ -43,7 +43,7 @@ class MainActivity : ComponentActivity() {
         Updates.schedule(applicationContext)
         if (savedInstanceState == null) Inbox.read(this, intent, store)
         setContent {
-            MaterialTheme(darkColorScheme(primary = Pop, onPrimary = Ink, background = Ink, surface = Panel, onSurface = Color.White)) {
+            MaterialTheme(darkColorScheme(primary = Pop, onPrimary = Ink, background = Ink, surface = Panel, onSurface = Color.White), typography = appTypography()) {
                 Surface(Modifier.fillMaxSize(), color = Ink, contentColor = Color.White) {
                     Box(Modifier.fillMaxSize().backdrop(store.card)) { App(store) }
                     UpdatePrompt()
@@ -72,8 +72,8 @@ private fun App(store: Store) {
     fun back() { if (stack.size > 1) { holder.removeState(route); stack = stack.dropLast(1) } }
     fun tab(r: String) { stack = if (r == "home") listOf("home") else listOf("home", r) }
     fun person(n: String) = if (n.isEmpty()) tab("me") else go("card:$n")
-    val tabs = listOf(Triple("home", "Bloom", Glyphs.Bloom), Triple("chats", "Whisper", Glyphs.Whisper), Triple("nearby", "Radar", Glyphs.Radar),
-        Triple("moments", "Adda", Glyphs.Adda), Triple("me", "My ID", Glyphs.Id))
+    val tabs = listOf(Triple("home", "Bloom", Glyphs.Bloom), Triple("chats", "Whisper", Glyphs.Whisper), Triple("nearby", "Orbit", Glyphs.Radar),
+        Triple("moments", "Outings", Glyphs.Adda), Triple("me", "My ID", Glyphs.Id))
 
     val phase = when { splash -> 0; !store.loggedIn -> 1; else -> 2 }
     AnimatedContent(phase, transitionSpec = { (fadeIn(tween(450)) + slideInVertically(tween(450)) { it / 8 }) togetherWith fadeOut(tween(250)) }, label = "phase") { p ->
@@ -94,7 +94,9 @@ private fun App(store: Store) {
                     }, label = "route") { r ->
                         holder.SaveableStateProvider(r) {
                             when {
-                                r == "home" -> Feed(store, { go("activity") }, ::person) { go("explore") }
+                                r == "home" -> Feed(store, { go("activity") }, ::person, { go("profile") }, { go("create") }) { go("explore") }
+                                r == "create" -> Create(store, ::back) { tab("home") }
+                                r == "profile" -> Profile(store, ::back, { go("create") }) { tab("me") }
                                 r == "chats" -> Chats(store, { go("activity") }) { go("chat:$it") }
                                 r == "nearby" -> Nearby(store, { go("activity") }, ::person) { go("chat:$it") }
                                 r == "moments" -> Hub(store, { go("movie") }, { go("activity") }, { go("events") })
@@ -117,16 +119,16 @@ private fun App(store: Store) {
 /** Floating glass dock with Nearby raised in the middle. */
 @Composable
 private fun Dock(tabs: List<Triple<String, String, androidx.compose.ui.graphics.vector.ImageVector>>, route: String, onTab: (String) -> Unit) {
-    Row(Modifier.navigationBarsPadding().padding(horizontal = 14.dp, vertical = 8.dp).fillMaxWidth()
-        .background(Color(0xE61A0A22), RoundedCornerShape(36.dp)).border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(36.dp)).padding(vertical = 8.dp),
+    Row(Modifier.navigationBarsPadding().padding(horizontal = 18.dp, vertical = 6.dp).fillMaxWidth()
+        .background(Color(0xE61A0A22), RoundedCornerShape(36.dp)).border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(36.dp)).padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically) {
         tabs.forEach { (r, label, icon) ->
             val on = route == r
             Column(Modifier.weight(1f).clickable(remember { MutableInteractionSource() }, null) { onTab(r) }, horizontalAlignment = Alignment.CenterHorizontally) {
                 val big = r == "nearby"
-                Box(Modifier.size(if (big) 50.dp else 32.dp).clip(CircleShape)
+                Box(Modifier.size(if (big) 40.dp else 28.dp).clip(CircleShape)
                     .background(if (big) Brush.linearGradient(listOf(Color(0xFFFFC9A8), Color(0xFFFF6F91))) else SolidColor(if (on) Color(0x33FFB08F) else Color.Transparent)),
-                    contentAlignment = Alignment.Center) { Icon(icon, label, tint = if (big) Ink else if (on) Pop else Dim) }
+                    contentAlignment = Alignment.Center) { Icon(icon, label, Modifier.size(20.dp), tint = if (big) Ink else if (on) Pop else Dim) }
                 Text(label, color = if (on) Pop else Dim, fontSize = 10.sp, maxLines = 1)
             }
         }

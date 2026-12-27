@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.*
@@ -49,8 +50,8 @@ fun Bell(store: Store, onClick: () -> Unit) {
 fun Hub(store: Store, onMovie: () -> Unit, onActivity: () -> Unit, onEvents: () -> Unit) {
     var building by remember { mutableStateOf<String?>(null) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        TopBar("Adda") { Bell(store, onActivity) }
-        Text("what's the plan today?", color = Pop, fontFamily = FontFamily.Cursive, fontSize = 26.sp)
+        TopBar("Outings") { Bell(store, onActivity) }
+        Text("What's the plan today?", color = Pop, fontSize = 18.sp)
         Tile("Movie", "Find company for today's show", Icons.Default.Movie, Color(0xFFD9704A), Color(0xFF8E2C63), Modifier.fillMaxWidth(), onMovie)
         Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             Tile("Events", "Online & offline", Icons.Default.Celebration, Color(0xFF7A3FB0), Color(0xFF34205E), Modifier.weight(1f).rotate(-2f), onEvents)
@@ -67,42 +68,21 @@ fun Hub(store: Store, onMovie: () -> Unit, onActivity: () -> Unit, onEvents: () 
 }
 
 @Composable
-fun Feed(store: Store, onActivity: () -> Unit, onPerson: (String) -> Unit, onExplore: () -> Unit) {
-    var writing by remember { mutableStateOf(false) }
+fun Feed(store: Store, onActivity: () -> Unit, onPerson: (String) -> Unit, onProfile: () -> Unit, onCreate: () -> Unit, onExplore: () -> Unit) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        item { TopBar("✦ Moments") { IconButton(onExplore) { Icon(Glyphs.Explore, "Explore and search", tint = Color.White) }; Bell(store, onActivity) } }
-        item { StoryRow(store) }
-        item { BigButton("+ Share a moment") { writing = true } }
+        item { TopBar("✦ Moments") {
+            IconButton(onExplore) { Icon(Glyphs.Explore, "Explore and search", tint = Color.White) }
+            Bell(store, onActivity)
+            Box(Modifier.size(34.dp).clip(CircleShape).clickable(onClickLabel = "My profile", onClick = onProfile)) { Avatar(store.card.copy(ring = false, shape = 0), 34) }
+        } }
+        item { StoryRow(store, onCreate) }
+        if (store.posts.any { it.authorId == "sample" }) item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Sample posts are shown below.", Modifier.weight(1f), color = Dim, fontSize = 12.sp)
+                TextButton({ store.removeSamples() }) { Text("Remove samples", color = Pop, fontSize = 12.sp) }
+            }
+        }
         if (store.posts.isEmpty()) item { Text("No posts yet. Share the first one. Posts from people near you appear when both phones have Nearby live.", color = Dim) }
         items(store.posts.filter { it.authorId !in store.blocked }, key = { "${it.authorId}:${it.id}" }) { PostCard(store, it, onPerson) }
     }
-    if (writing) NewPost(store) { writing = false }
 }
-
-@Composable
-private fun NewPost(store: Store, close: () -> Unit) {
-    var text by remember { mutableStateOf("") }
-    var photo by remember { mutableStateOf("") }
-    val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(3)) { list ->
-        if (list.isNotEmpty()) photo = list.take(3).mapIndexed { i, u -> store.keep(u, "post${i}_") }.filter { it.isNotEmpty() }.joinToString("|")
-    }
-    AlertDialog(onDismissRequest = close, containerColor = Sheet,
-        title = { Text("New post") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(text, { text = it.take(280) }, Modifier.fillMaxWidth(), placeholder = { Text("Share a moment") }, minLines = 3)
-                TextButton({ pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { Text(if (photo.isEmpty()) "Add photos (up to 3)" else "${photo.split("|").size} photo(s) added ✓", color = Pop) }
-            }
-        },
-        confirmButton = {
-            TextButton({
-                if (text.isNotBlank() || photo.isNotEmpty()) {
-                    val post = Post(System.currentTimeMillis(), store.card.name, text.trim(), photo, mine = true)
-                    store.posts.add(0, post)
-                    store.savePosts(); Link.share(post); close()
-                }
-            }) { Text("Post", color = Pop) }
-        },
-        dismissButton = { TextButton(close) { Text("Cancel", color = Dim) } })
-}
-

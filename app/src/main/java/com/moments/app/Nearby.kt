@@ -93,7 +93,7 @@ fun Nearby(store: Store, onActivity: () -> Unit, onPerson: (String) -> Unit, onC
     val people = Link.online.keys.mapNotNull { store.peers[it] }.filter { it.id !in store.blocked }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        TopBar("Radar") {
+        TopBar("Orbit") {
             IconButton({ settings = true }) { Icon(Icons.Default.Settings, "Nearby settings", tint = Color.White) }
             Bell(store, onActivity)
         }

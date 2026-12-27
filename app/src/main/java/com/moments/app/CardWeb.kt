@@ -49,6 +49,15 @@ fun CardWeb(store: Store, who: Person?, onActivity: () -> Unit) {
             settings.domStorageEnabled = true
             settings.setSupportZoom(false)
             webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView, url: String) {
+                    if (who != null || store.pic.isEmpty()) return
+                    val data = runCatching {
+                        val out = java.io.ByteArrayOutputStream()
+                        loadBitmap(store.pic, 600)!!.compress(android.graphics.Bitmap.CompressFormat.JPEG, 82, out)
+                        Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+                    }.getOrNull() ?: return
+                    view.evaluateJavascript("window.__moments && window.__moments.setAvatar('data:image/jpeg;base64,$data')", null)
+                }
                 override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest) = loader.shouldInterceptRequest(request.url)
                 // The bridge below must only ever see the bundled page.
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true

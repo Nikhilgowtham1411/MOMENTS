@@ -37,7 +37,7 @@ fun Explore(store: Store, onBack: () -> Unit, onPerson: (String) -> Unit, onChat
             }
         }
         Head("People")
-        if (people.isEmpty()) Text("No one found. People appear here after your phones meet in Radar.", color = Dim)
+        if (people.isEmpty()) Text("No one found. People appear here after your phones meet in Orbit.", color = Dim)
         people.forEach { p -> PersonRow(p.name, (if (p.id in Link.online) "🟢 " else "") + p.interests.joinToString(" • "), p.card) { picked = p } }
         if (events.isNotEmpty()) {
             Head("Events")

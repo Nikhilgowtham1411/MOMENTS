@@ -127,6 +127,7 @@ class Store(private val ctx: Context) {
         }
         loadExtras()
         removeDemoContent()
+        if (p.getBoolean("samples", true)) addSamples()
         purge()
     }
 
@@ -179,6 +180,7 @@ class Store(private val ctx: Context) {
             if (!f.exists()) f.writeBytes(photo)
             c = c.copy(photo = f.absolutePath)
         } else c = c.copy(photo = "")
+        if (pic.isNotEmpty()) c = c.copy(photo = pic)
         saveCard(c)
     }
 
@@ -231,7 +233,7 @@ class Store(private val ctx: Context) {
             for (i in 0 until a.length()) a.getJSONObject(i).let { events.add(Event(it.getString("id"), it.getString("n"), it.optBoolean("o"), it.optString("w"), it.optString("tm"), it.optString("h"), it.optBoolean("m"))) }
         }
         // Stories last one day.
-        stories.filter { it.authorId != "demo" && it.id < System.currentTimeMillis() - 86_400_000L }.forEach { removeStory(it) }
+        stories.filter { it.authorId != "demo" && !it.authorId.startsWith("sample") && it.id < System.currentTimeMillis() - 86_400_000L }.forEach { removeStory(it) }
     }
 
     fun key(post: Post) = "${if (post.mine) "me" else post.authorId}:${post.id}"
@@ -252,7 +254,7 @@ class Store(private val ctx: Context) {
     fun addStory(s: Story) {
         stories.filter { it.id == s.id && it.authorId == s.authorId }.forEach { stories.remove(it) }
         stories.add(0, s)
-        stories.filter { !it.mine && it.authorId != "demo" }.drop(20).forEach { removeStory(it) }
+        stories.filter { !it.mine && !it.authorId.startsWith("sample") }.drop(20).forEach { removeStory(it) }
         saveStories()
     }
     fun removeStory(s: Story) {
@@ -262,7 +264,7 @@ class Store(private val ctx: Context) {
     }
     private fun saveStories() {
         val a = JSONArray()
-        stories.forEach { a.put(JSONObject().put("id", it.id).put("u", it.authorId).put("a", it.author).put("p", it.photo).put("s", it.song).put("m", it.mine).put("f", it.filter)) }
+        stories.filter { !it.authorId.startsWith("sample") }.forEach { a.put(JSONObject().put("id", it.id).put("u", it.authorId).put("a", it.author).put("p", it.photo).put("s", it.song).put("m", it.mine).put("f", it.filter)) }
         p.edit().putString("stories", a.toString()).apply()
     }
 
@@ -306,6 +308,34 @@ class Store(private val ctx: Context) {
         savePosts()
         saveStories()
         p.edit().putBoolean("demo", true).apply()
+    }
+
+    /** Labelled examples to show how a filled app looks. Never saved or sent to anyone. */
+    private fun addSamples() {
+        fun add(id: Long, who: String, text: String, vararg files: String) =
+            posts.add(Post(id, who, text, files.joinToString("|") { fromAssets(it) }, authorId = "sample"))
+        add(6, "Maya · sample", "Coffee, work and a little peace ☕✨", "story2.jpg", "post.jpg")
+        add(5, "Sunsets · sample", "Golden hour from the hill road 🌄", "sunset.jpg")
+        add(4, "Cinema night · sample", "Two seats left in our row. Popcorn on me 🍿", "cinema.jpg")
+        add(3, "Night train · sample", "Window seat, good songs, long way home 🚆", "train.jpg")
+        add(2, "Chai break · sample", "Evening chai, anyone?", "chai.jpg", "sunset.jpg")
+        stories.add(Story(8, "sample", "Maya · sample", fromAssets("story2.jpg"), filter = 1))
+        stories.add(Story(7, "sample", "Maya · sample", fromAssets("post.jpg"), fromAssets("tune.wav")))
+        stories.add(Story(9, "sample2", "Sunsets · sample", fromAssets("sunset.jpg"), filter = 1))
+    }
+
+    fun removeSamples() {
+        p.edit().putBoolean("samples", false).apply()
+        posts.removeAll { it.authorId == "sample" }
+        stories.removeAll { it.authorId.startsWith("sample") }
+    }
+
+    /** The profile photo picked by the user; it wins over the one in the card editor. */
+    var pic by mutableStateOf(p.getString("pic", "")!!); private set
+    fun setPic(path: String) {
+        if (path.isEmpty()) return
+        pic = path; p.edit().putString("pic", path).apply()
+        saveCard(card.copy(photo = path))
     }
 
     fun nameOf(id: String) = peers[id]?.name ?: "Someone"
@@ -360,7 +390,7 @@ class Store(private val ctx: Context) {
             val at = posts.indexOfFirst { it.id < post.id }
             posts.add(if (at < 0) posts.size else at, post)
         }
-        posts.filter { !it.mine }.drop(40).forEach { removePost(it) }
+        posts.filter { !it.mine && it.authorId != "sample" }.drop(40).forEach { removePost(it) }
         savePosts()
     }
 
@@ -390,7 +420,7 @@ class Store(private val ctx: Context) {
 
     fun savePosts() {
         val a = JSONArray()
-        posts.forEach { a.put(JSONObject().put("id", it.id).put("a", it.author).put("t", it.text).put("p", it.photo).put("l", it.likes).put("ld", it.liked).put("m", it.mine).put("u", it.authorId).put("k", it.link)) }
+        posts.filter { it.authorId != "sample" }.forEach { a.put(JSONObject().put("id", it.id).put("a", it.author).put("t", it.text).put("p", it.photo).put("l", it.likes).put("ld", it.liked).put("m", it.mine).put("u", it.authorId).put("k", it.link)) }
         p.edit().putString("posts", a.toString()).apply()
     }
 

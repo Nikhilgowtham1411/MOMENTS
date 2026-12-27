@@ -26,7 +26,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 
 fun ago(at: Long): String {
-    if (at < 1_000_000_000_000L) return "demo"
+    if (at < 1_000_000_000_000L) return "example"
     val m = (System.currentTimeMillis() - at) / 60_000
     return if (m < 1) "now" else if (m < 60) "${m}m ago" else if (m < 1440) "${m / 60}h ago" else "${m / 1440}d ago"
 }
@@ -71,9 +71,9 @@ fun PostCard(store: Store, post: Post, onPerson: (String) -> Unit) {
     Column(Modifier.fillMaxWidth().glass(30).padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             PostFace(store, post)
-            Column(Modifier.weight(1f).padding(start = 10.dp).clickable { onPerson(if (post.mine) "" else post.authorId) }) {
+            Column(Modifier.weight(1f).padding(start = 10.dp).clickable(enabled = post.authorId != "sample") { onPerson(if (post.mine) "" else post.authorId) }) {
                 Text(if (post.mine) store.card.name else post.author, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                Text("${ago(post.id)} · ${if (post.authorId == "demo") "AI generated" else "Public"}", color = Dim, fontSize = 12.sp)
+                Text("${ago(post.id)} · ${if (post.authorId == "sample") "Sample" else "Public"}", color = Dim, fontSize = 12.sp)
             }
             Box {
                 IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "More", tint = Color.White) }
@@ -125,7 +125,7 @@ fun PostCard(store: Store, post: Post, onPerson: (String) -> Unit) {
             confirmButton = {
                 TextButton({
                     if (text.isNotBlank()) {
-                        if (Link.comment(post, text.trim())) text = "" else note = if (post.authorId == "demo") "This is a demo account." else "The author is out of range."
+                        if (Link.comment(post, text.trim())) text = "" else note = if (post.authorId == "sample") "This is a sample post." else "The author is out of range."
                     }
                 }) { Text("Post", color = Pop) }
             },

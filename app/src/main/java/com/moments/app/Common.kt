@@ -7,6 +7,9 @@ import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import android.os.Build
 import java.io.File
+import android.util.LruCache
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -34,7 +37,20 @@ val Sheet = Color(0xFF2C1433)
 val Pop = Color(0xFFFFB08F)
 val Rose = Color(0xFFFF7A8F)
 val Dim = Color(0xFFC9B8D0)
-val Serif = androidx.compose.ui.text.font.FontFamily.Serif
+/** The app's own typeface, so that the phone's decorative system fonts cannot change how it reads. */
+val Face = androidx.compose.ui.text.font.FontFamily(
+    androidx.compose.ui.text.font.Font(R.font.outfit_regular, FontWeight.Normal),
+    androidx.compose.ui.text.font.Font(R.font.outfit_semi, FontWeight.SemiBold),
+    androidx.compose.ui.text.font.Font(R.font.outfit_bold, FontWeight.Bold),
+)
+val Serif = Face
+
+fun appTypography(): Typography {
+    val t = Typography()
+    fun androidx.compose.ui.text.TextStyle.own() = copy(fontFamily = Face)
+    return Typography(t.displayLarge.own(), t.displayMedium.own(), t.displaySmall.own(), t.headlineLarge.own(), t.headlineMedium.own(), t.headlineSmall.own(),
+        t.titleLarge.own(), t.titleMedium.own(), t.titleSmall.own(), t.bodyLarge.own(), t.bodyMedium.own(), t.bodySmall.own(), t.labelLarge.own(), t.labelMedium.own(), t.labelSmall.own())
+}
 
 @Composable
 fun BigButton(text: String, modifier: Modifier = Modifier, color: Color = Pop, content: Color = Ink, onClick: () -> Unit) {
@@ -47,9 +63,9 @@ fun BigButton(text: String, modifier: Modifier = Modifier, color: Color = Pop, c
 
 @Composable
 fun TopBar(title: String, onBack: (() -> Unit)? = null, actions: @Composable RowScope.() -> Unit = {}) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 46.dp), verticalAlignment = Alignment.CenterVertically) {
         if (onBack != null) IconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
-        Text(title, Modifier.weight(1f).padding(start = 8.dp), color = Color.White, fontSize = 28.sp, fontFamily = Serif, fontWeight = FontWeight.SemiBold)
+        Text(title, Modifier.weight(1f).padding(start = 8.dp), color = Color.White, fontSize = 21.sp, fontFamily = Serif, fontWeight = FontWeight.SemiBold)
         actions()
     }
 }
@@ -91,10 +107,15 @@ fun loadBitmap(path: String, max: Int): Bitmap? = runCatching {
     }
 }.getOrNull()
 
-@Composable
-fun rememberPhoto(path: String): ImageBitmap? = remember(path) {
-    if (path.isEmpty()) null else loadBitmap(path, 1200)?.asImageBitmap()
+private val photos = object : LruCache<String, ImageBitmap>(48 * 1024 * 1024) {
+    override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4
 }
+
+/** Decodes away from the screen thread and remembers the result, so that lists scroll smoothly. */
+@Composable
+fun rememberPhoto(path: String): ImageBitmap? = produceState(if (path.isEmpty()) null else photos.get(path), path) {
+    value = if (path.isEmpty()) null else photos.get(path) ?: withContext(Dispatchers.IO) { loadBitmap(path, 1200)?.asImageBitmap() }?.also { photos.put(path, it) }
+}.value
 
 /** The app wears the colours of the owner's ID card. */
 fun Modifier.backdrop(c: CardStyle): Modifier = drawWithCache {
