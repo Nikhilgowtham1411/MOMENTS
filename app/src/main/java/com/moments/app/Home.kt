@@ -83,13 +83,15 @@ fun Feed(store: Store, onActivity: () -> Unit, onPerson: (String) -> Unit, onExp
 private fun NewPost(store: Store, close: () -> Unit) {
     var text by remember { mutableStateOf("") }
     var photo by remember { mutableStateOf("") }
-    val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { u -> if (u != null) photo = store.keep(u, "post") }
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(3)) { list ->
+        if (list.isNotEmpty()) photo = list.take(3).mapIndexed { i, u -> store.keep(u, "post${i}_") }.filter { it.isNotEmpty() }.joinToString("|")
+    }
     AlertDialog(onDismissRequest = close, containerColor = Sheet,
         title = { Text("New post") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(text, { text = it.take(280) }, Modifier.fillMaxWidth(), placeholder = { Text("Share a moment") }, minLines = 3)
-                TextButton({ pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { Text(if (photo.isEmpty()) "Add photo" else "Photo added ✓", color = Pop) }
+                TextButton({ pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { Text(if (photo.isEmpty()) "Add photos (up to 3)" else "${photo.split("|").size} photo(s) added ✓", color = Pop) }
             }
         },
         confirmButton = {
