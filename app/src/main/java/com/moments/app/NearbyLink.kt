@@ -215,7 +215,9 @@ object Link {
         return o
     }
 
-    private fun postMessage(p: Post) = msg("post").put("id", p.id).put("x", p.text).put("k", p.link).put("ph", picture(p.photo, 1080, 72))
+    private fun postMessage(p: Post) = msg("post").put("id", p.id).put("x", p.text).put("k", p.link)
+        .put("phs", JSONArray(p.photo.split("|").filter { it.isNotEmpty() }.take(3).map { picture(it, 1080, 72) }))
+        .put("cm", store.commentsJson(store.comments["me:${p.id}"].orEmpty()))
 
     /** Tells everyone connected about a change to the profile, settings or show plan. */
     fun hello() {
@@ -254,10 +256,24 @@ object Link {
         if (send(to, msg("react").put("id", msgId).put("e", emoji))) store.react(to, msgId, emoji)
     }
 
+    private fun sendComments(postId: Long) {
+        val m = msg("comments").put("id", postId).put("cm", store.commentsJson(store.comments["me:$postId"].orEmpty()))
+        online.keys.toList().forEach { send(it, m) }
+    }
+
+    /** A comment is kept by the post's author, who passes the list on to everyone nearby. */
+    fun comment(post: Post, text: String): Boolean {
+        val name = store.card.name
+        if (post.mine) { store.setComments("me:${post.id}", store.comments["me:${post.id}"].orEmpty() + Comment(name, text)); sendComments(post.id); return true }
+        if (!send(post.authorId, msg("comment").put("id", post.id).put("x", text))) return false
+        store.setComments(store.key(post), store.comments[store.key(post)].orEmpty() + Comment(name, text))
+        return true
+    }
+
     private fun storyMessage(s: Story): JSONObject {
         val song = File(s.song)
         val data = if (s.song.isNotEmpty() && song.length() in 1..4_000_000L) Base64.encodeToString(song.readBytes(), Base64.NO_WRAP) else ""
-        return msg("story").put("id", s.id).put("ph", picture(s.photo, 1080, 75)).put("song", data)
+        return msg("story").put("id", s.id).put("f", s.filter).put("ph", picture(s.photo, 1080, 75)).put("song", data)
     }
 
     private fun eventMessage(e: Event) = msg("event").put("id", e.id).put("n", e.title).put("o", e.online).put("w", e.where).put("tm", e.time).put("h", e.host)
@@ -318,7 +334,9 @@ object Link {
             "post" -> {
                 val postId = o.optLong("id")
                 if (postId <= 0) return
-                val photo = savePicture(o.optString("ph"), "rpost_${id}_$postId", 700_000)
+                val list = o.optJSONArray("phs") ?: JSONArray()
+                val photo = List(minOf(list.length(), 3)) { savePicture(list.optString(it), "rpost_${id}_${postId}_$it", 700_000) }.filter { it.isNotEmpty() }.joinToString("|")
+                o.optJSONArray("cm")?.let { store.setComments("$id:$postId", store.commentsFrom(it)) }
                 val text = o.optString("x").take(280)
                 val link = o.optString("k").take(300)
                 if (text.isNotEmpty() || photo.isNotEmpty() || link.isNotEmpty())
@@ -329,12 +347,21 @@ object Link {
                 val sid = o.optLong("id")
                 if (sid <= 0 || sid < System.currentTimeMillis() - 86_400_000L || store.stories.any { it.id == sid && it.authorId == id }) return
                 val photo = savePicture(o.optString("ph"), "story_${id}_$sid", 900_000)
-                if (photo.isNotEmpty()) store.addStory(Story(sid, id, person.name, photo, savePicture(o.optString("song"), "song_${id}_$sid", 5_500_000)))
+                if (photo.isNotEmpty()) store.addStory(Story(sid, id, person.name, photo, savePicture(o.optString("song"), "song_${id}_$sid", 5_500_000), filter = o.optInt("f")))
             }
             "event" -> {
                 val title = o.optString("n").take(60)
                 if (title.isNotBlank()) store.addEvent(Event(o.optString("id").take(20), title, o.optBoolean("o"), o.optString("w").take(200), o.optString("tm").take(40), person.name))
             }
+            "comment" -> {
+                val postId = o.optLong("id")
+                val text = o.optString("x").take(200)
+                if (text.isBlank() || store.posts.none { it.mine && it.id == postId }) return
+                store.setComments("me:$postId", store.comments["me:$postId"].orEmpty() + Comment(person.name, text))
+                store.notify("${person.name} commented on your post")
+                sendComments(postId)
+            }
+            "comments" -> o.optJSONArray("cm")?.let { store.setComments("$id:${o.optLong("id")}", store.commentsFrom(it)) }
             "unpost" -> store.posts.firstOrNull { it.authorId == id && it.id == o.optLong("id") }?.let { store.removePost(it) }
             "like" -> store.remoteLike(o.optLong("id"), id, o.optBoolean("on"))
         }

@@ -49,7 +49,7 @@ fun Bell(store: Store, onClick: () -> Unit) {
 fun Hub(store: Store, onMovie: () -> Unit, onActivity: () -> Unit, onEvents: () -> Unit) {
     var building by remember { mutableStateOf<String?>(null) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        TopBar("Moments") { Bell(store, onActivity) }
+        TopBar("Adda") { Bell(store, onActivity) }
         Text("what's the plan today?", color = Pop, fontFamily = FontFamily.Cursive, fontSize = 26.sp)
         Tile("Movie", "Find company for today's show", Icons.Default.Movie, Color(0xFFD9704A), Color(0xFF8E2C63), Modifier.fillMaxWidth(), onMovie)
         Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -67,10 +67,10 @@ fun Hub(store: Store, onMovie: () -> Unit, onActivity: () -> Unit, onEvents: () 
 }
 
 @Composable
-fun Feed(store: Store, onActivity: () -> Unit, onPerson: (String) -> Unit, onRandom: () -> Unit) {
+fun Feed(store: Store, onActivity: () -> Unit, onPerson: (String) -> Unit, onExplore: () -> Unit) {
     var writing by remember { mutableStateOf(false) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        item { TopBar("Home") { IconButton(onRandom) { Icon(Icons.Default.PersonSearch, "Random people", tint = Color.White) }; Bell(store, onActivity) } }
+        item { TopBar("✦ Moments") { IconButton(onExplore) { Icon(Glyphs.Explore, "Explore and search", tint = Color.White) }; Bell(store, onActivity) } }
         item { StoryRow(store) }
         item { BigButton("+ Share a moment") { writing = true } }
         if (store.posts.isEmpty()) item { Text("No posts yet. Share the first one. Posts from people near you appear when both phones have Nearby live.", color = Dim) }
@@ -104,31 +104,3 @@ private fun NewPost(store: Store, close: () -> Unit) {
         dismissButton = { TextButton(close) { Text("Cancel", color = Dim) } })
 }
 
-@Composable
-fun PostCard(store: Store, post: Post, onPerson: (String) -> Unit) {
-    fun like() {
-        val i = store.posts.indexOfFirst { it.id == post.id && it.authorId == post.authorId }
-        if (i < 0) return
-        val old = store.posts[i]
-        store.posts[i] = old.copy(liked = !old.liked, likes = (old.likes + if (old.liked) -1 else 1).coerceAtLeast(0))
-        store.savePosts()
-        if (!old.mine) Link.like(old.authorId, old.id, !old.liked)
-    }
-    var sending by remember { mutableStateOf(false) }
-    if (sending) SendToChat(store, post) { sending = false }
-    Column(Modifier.fillMaxWidth().glass(28).padding(16.dp)) {
-        Text(if (post.mine) store.card.name else post.author, Modifier.clickable { onPerson(if (post.mine) "" else post.authorId) }, color = Pop, fontWeight = FontWeight.Bold)
-        if (post.text.isNotEmpty()) Text(post.text, Modifier.padding(top = 6.dp), color = Color.White)
-        if (post.link.isNotEmpty()) LinkCard(post.link)
-        rememberPhoto(post.photo)?.let { Image(it, null, Modifier.padding(top = 8.dp).fillMaxWidth().height(320.dp).clip(RoundedCornerShape(14.dp)), contentScale = ContentScale.Crop) }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton({ like() }) {
-                Icon(if (post.liked) Icons.Default.Favorite else Icons.Default.FavoriteBorder, "Like", tint = if (post.liked) Rose else Dim)
-            }
-            Text("${post.likes}", color = Dim)
-            IconButton({ sending = true }) { Icon(Icons.AutoMirrored.Filled.Send, "Send in chat", tint = Dim) }
-            Spacer(Modifier.weight(1f))
-            TextButton({ if (post.mine) { store.removePost(post); Link.unshare(post.id) } else store.hidePost(post) }) { Text(if (post.mine) "Delete" else "Hide", color = Dim) }
-        }
-    }
-}

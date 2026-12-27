@@ -46,7 +46,7 @@ private fun Face(card: CardStyle, size: Int, on: Boolean) {
 @Composable
 fun Chats(store: Store, onActivity: () -> Unit, onChat: (String) -> Unit) {
     Column(Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        TopBar("Chats") { Bell(store, onActivity) }
+        TopBar("Whispers") { Bell(store, onActivity) }
         val ids = store.chats.keys.filter { it in store.peers && it !in store.blocked }
             .sortedByDescending { store.chats[it]?.lastOrNull()?.at ?: 0L }
         if (ids.isEmpty()) Column(Modifier.fillMaxWidth().glass().padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -124,7 +124,7 @@ fun ChatThread(store: Store, id: String, onBack: () -> Unit, onPerson: () -> Uni
                         .background(if (m.mine) Brush.linearGradient(listOf(Color(0xFFFFC9A8), Color(0xFFFF7E91))) else SolidColor(Color(0x2EFFFFFF)))
                         .combinedClickable(onClick = {}, onLongClick = { reacting = m.id })
                         .padding(horizontal = 14.dp, vertical = 10.dp)) {
-                        rememberPhoto(m.photo)?.let { Image(it, null, Modifier.size(220.dp).clip(RoundedCornerShape(12.dp)), contentScale = ContentScale.Crop) }
+                        rememberPhoto(m.photo)?.let { Image(it, null, Modifier.width(240.dp).height(300.dp).clip(RoundedCornerShape(18.dp)).border(1.dp, Color(0x66FF8FB0), RoundedCornerShape(18.dp)), contentScale = ContentScale.Crop) }
                         if (m.text.isNotEmpty()) Text(m.text, color = if (m.mine) Ink else Color.White)
                         if (m.link.isNotEmpty()) LinkCard(m.link)
                     }

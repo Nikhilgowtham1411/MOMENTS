@@ -87,22 +87,27 @@ private fun ShortCard(store: Store, person: Person, onClick: () -> Unit) {
 
 @Composable
 fun Nearby(store: Store, onActivity: () -> Unit, onPerson: (String) -> Unit, onChat: (String) -> Unit) {
+    var mode by rememberSaveable { mutableStateOf(0) }
     var settings by remember { mutableStateOf(false) }
     var picked by remember { mutableStateOf<Person?>(null) }
     val people = Link.online.keys.mapNotNull { store.peers[it] }.filter { it.id !in store.blocked }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        TopBar("Nearby") {
+        TopBar("Radar") {
             IconButton({ settings = true }) { Icon(Icons.Default.Settings, "Nearby settings", tint = Color.White) }
             Bell(store, onActivity)
         }
         GoLive(store)
+        Choices(listOf("Near me", "Random"), mode) { mode = it }
+        if (mode == 1) RandomPane(store, onPerson, onChat)
+        else {
         if (store.showNearby) {
             Orbit(true)
             Center(if (people.isEmpty()) "Scanning around you…" else "${people.size} found, still scanning")
             TextButton({ Link.restart() }, Modifier.align(Alignment.CenterHorizontally)) { Text("Scan again", color = Pop) }
         }
         people.forEach { p -> ShortCard(store, p) { picked = p } }
+        }
     }
 
     if (settings) AlertDialog(onDismissRequest = { settings = false }, containerColor = Sheet,
@@ -130,7 +135,7 @@ fun PersonDialog(store: Store, p: Person, onPerson: (String) -> Unit, onChat: (S
 /** Random is a search: pick interests, then suggestions appear. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun Random(store: Store, onBack: () -> Unit, onPerson: (String) -> Unit, onChat: (String) -> Unit) {
+private fun RandomPane(store: Store, onPerson: (String) -> Unit, onChat: (String) -> Unit) {
     var adding by remember { mutableStateOf(false) }
     var word by remember { mutableStateOf("") }
     var searching by rememberSaveable { mutableStateOf(false) }
@@ -140,9 +145,7 @@ fun Random(store: Store, onBack: () -> Unit, onPerson: (String) -> Unit, onChat:
     val found = Link.online.keys.mapNotNull { store.peers[it] }.filter { p -> p.id !in store.blocked && p.interests.any { it in store.interests } }
     LaunchedEffect(searching) { if (searching) { delay(2000); searching = false; done = true } }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        TopBar("Random", onBack)
-        GoLive(store)
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Your interests", color = Color.White)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             shown.forEach { i ->

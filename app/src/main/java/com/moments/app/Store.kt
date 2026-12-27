@@ -59,7 +59,8 @@ data class CardStyle(
 
 data class Post(val id: Long, val author: String, val text: String, val photo: String = "", val likes: Int = 0, val liked: Boolean = false, val mine: Boolean = false, val authorId: String = "", val link: String = "")
 data class Msg(val mine: Boolean, val text: String, val at: Long = System.currentTimeMillis(), val id: Long = at, val react: String = "", val photo: String = "", val link: String = "")
-data class Story(val id: Long, val authorId: String, val author: String, val photo: String, val song: String = "", val mine: Boolean = false)
+data class Story(val id: Long, val authorId: String, val author: String, val photo: String, val song: String = "", val mine: Boolean = false, val filter: Int = 0)
+data class Comment(val name: String, val text: String)
 /** [where] is a meeting link for online events and a place for offline ones. */
 data class Event(val id: String, val title: String, val online: Boolean, val where: String, val time: String, val host: String, val mine: Boolean = false)
 /** A show someone is open for. [who]: 0 anyone, 1 women, 2 men may invite. */
@@ -79,6 +80,8 @@ class Store(private val ctx: Context) {
         .also { p.edit().putString("uid", it).apply() }
     val peers = mutableStateMapOf<String, Person>()
     val stories = mutableStateListOf<Story>()
+    val saved = mutableStateListOf<String>()
+    val comments = mutableStateMapOf<String, List<Comment>>()
     val events = mutableStateListOf<Event>()
     val interestsExtra = mutableStateListOf<String>()
     /** People whose chat request was accepted, by either side. */
@@ -213,10 +216,15 @@ class Store(private val ctx: Context) {
     }
 
     private fun loadExtras() {
+        saved.addAll(p.getStringSet("saved", emptySet())!!)
+        runCatching {
+            val o = JSONObject(p.getString("comments", "{}")!!)
+            o.keys().forEach { k -> comments[k] = commentsFrom(o.getJSONArray(k)) }
+        }
         interestsExtra.addAll(p.getStringSet("custom", emptySet())!!)
         runCatching {
             val a = JSONArray(p.getString("stories", "[]"))
-            for (i in 0 until a.length()) a.getJSONObject(i).let { stories.add(Story(it.getLong("id"), it.getString("u"), it.getString("a"), it.getString("p"), it.optString("s"), it.optBoolean("m"))) }
+            for (i in 0 until a.length()) a.getJSONObject(i).let { stories.add(Story(it.getLong("id"), it.getString("u"), it.getString("a"), it.getString("p"), it.optString("s"), it.optBoolean("m"), it.optInt("f"))) }
         }
         runCatching {
             val a = JSONArray(p.getString("events", "[]"))
@@ -224,6 +232,21 @@ class Store(private val ctx: Context) {
         }
         // Stories last one day.
         stories.filter { it.authorId != "demo" && it.id < System.currentTimeMillis() - 86_400_000L }.forEach { removeStory(it) }
+    }
+
+    fun key(post: Post) = "${if (post.mine) "me" else post.authorId}:${post.id}"
+    fun toggleSaved(post: Post) {
+        val k = key(post)
+        if (!saved.remove(k)) saved.add(k)
+        p.edit().putStringSet("saved", saved.toSet()).apply()
+    }
+    fun commentsJson(list: List<Comment>) = JSONArray(list.map { JSONObject().put("n", it.name).put("x", it.text) })
+    fun commentsFrom(a: JSONArray) = List(minOf(a.length(), 30)) { i -> a.getJSONObject(i).let { Comment(it.optString("n").take(24), it.optString("x").take(200)) } }
+    fun setComments(key: String, list: List<Comment>) {
+        comments[key] = list.takeLast(30)
+        val o = JSONObject()
+        comments.forEach { (k, v) -> o.put(k, commentsJson(v)) }
+        p.edit().putString("comments", o.toString()).apply()
     }
 
     fun addStory(s: Story) {
@@ -239,7 +262,7 @@ class Store(private val ctx: Context) {
     }
     private fun saveStories() {
         val a = JSONArray()
-        stories.forEach { a.put(JSONObject().put("id", it.id).put("u", it.authorId).put("a", it.author).put("p", it.photo).put("s", it.song).put("m", it.mine)) }
+        stories.forEach { a.put(JSONObject().put("id", it.id).put("u", it.authorId).put("a", it.author).put("p", it.photo).put("s", it.song).put("m", it.mine).put("f", it.filter)) }
         p.edit().putString("stories", a.toString()).apply()
     }
 
@@ -273,7 +296,7 @@ class Store(private val ctx: Context) {
     private fun removeDemoContent() {
         posts.filter { it.authorId == "demo" || it.author == "Maya · AI demo" }.forEach { post ->
             posts.remove(post)
-            if (post.photo.isNotEmpty()) File(post.photo).delete()
+            post.photo.split("|").filter { it.isNotEmpty() }.forEach { File(it).delete() }
         }
         stories.filter { it.authorId == "demo" || it.author == "Maya · AI demo" }.forEach { story ->
             stories.remove(story)
@@ -343,7 +366,7 @@ class Store(private val ctx: Context) {
 
     fun removePost(post: Post) {
         posts.removeAll { it.id == post.id && it.authorId == post.authorId }
-        if (post.photo.isNotEmpty()) File(post.photo).delete()
+        post.photo.split("|").filter { it.isNotEmpty() }.forEach { File(it).delete() }
         savePosts()
     }
 

@@ -22,7 +22,7 @@ fun ActivityScreen(store: Store, onBack: () -> Unit, onPerson: (String) -> Unit)
     LaunchedEffect(store.unread) { if (store.unread > 0) store.readNotes() }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         TopBar("Activity", onBack)
-        Choices(listOf("Notifications", "Following", "Liked", "Settings"), tab) { tab = it }
+        Choices(listOf("Notifications", "Following", "Liked & saved", "Settings"), tab) { tab = it }
         when (tab) {
             0 -> { if (store.notes.isEmpty()) Text("Nothing yet.", color = Dim); store.notes.forEach { Line(it) } }
             1 -> {
@@ -34,8 +34,8 @@ fun ActivityScreen(store: Store, onBack: () -> Unit, onPerson: (String) -> Unit)
                 }
             }
             2 -> {
-                val liked = store.posts.filter { it.liked && it.authorId !in store.blocked }
-                if (liked.isEmpty()) Text("Moments you like show here.", color = Dim)
+                val liked = store.posts.filter { (it.liked || store.key(it) in store.saved) && it.authorId !in store.blocked }
+                if (liked.isEmpty()) Text("Posts you like or save show here.", color = Dim)
                 liked.forEach { PostCard(store, it, onPerson) }
             }
             else -> {

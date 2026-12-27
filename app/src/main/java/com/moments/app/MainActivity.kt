@@ -72,8 +72,8 @@ private fun App(store: Store) {
     fun back() { if (stack.size > 1) { holder.removeState(route); stack = stack.dropLast(1) } }
     fun tab(r: String) { stack = if (r == "home") listOf("home") else listOf("home", r) }
     fun person(n: String) = if (n.isEmpty()) tab("me") else go("card:$n")
-    val tabs = listOf(Triple("home", "Home", Icons.Default.Home), Triple("chats", "Chat", Icons.Default.ChatBubble), Triple("nearby", "Nearby", Icons.Default.NearMe),
-        Triple("moments", "Moments", Icons.Default.AutoAwesome), Triple("me", "My Card", Icons.Default.Badge))
+    val tabs = listOf(Triple("home", "Bloom", Glyphs.Bloom), Triple("chats", "Whisper", Glyphs.Whisper), Triple("nearby", "Radar", Glyphs.Radar),
+        Triple("moments", "Adda", Glyphs.Adda), Triple("me", "My ID", Glyphs.Id))
 
     val phase = when { splash -> 0; !store.loggedIn -> 1; else -> 2 }
     AnimatedContent(phase, transitionSpec = { (fadeIn(tween(450)) + slideInVertically(tween(450)) { it / 8 }) togetherWith fadeOut(tween(250)) }, label = "phase") { p ->
@@ -94,12 +94,12 @@ private fun App(store: Store) {
                     }, label = "route") { r ->
                         holder.SaveableStateProvider(r) {
                             when {
-                                r == "home" -> Feed(store, { go("activity") }, ::person) { go("random") }
+                                r == "home" -> Feed(store, { go("activity") }, ::person) { go("explore") }
                                 r == "chats" -> Chats(store, { go("activity") }) { go("chat:$it") }
                                 r == "nearby" -> Nearby(store, { go("activity") }, ::person) { go("chat:$it") }
                                 r == "moments" -> Hub(store, { go("movie") }, { go("activity") }, { go("events") })
                                 r == "events" -> Events(store, ::back)
-                                r == "random" -> Random(store, ::back, ::person) { go("chat:$it") }
+                                r == "explore" -> Explore(store, ::back, ::person) { go("chat:$it") }
                                 r == "me" -> CardWeb(store, null) { go("activity") }
                                 r == "activity" -> ActivityScreen(store, ::back, ::person)
                                 r == "movie" -> Movie(store, ::back, ::person) { go("chat:$it") }

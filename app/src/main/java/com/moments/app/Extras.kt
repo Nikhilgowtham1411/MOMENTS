@@ -190,93 +190,35 @@ fun Events(store: Store, onBack: () -> Unit) {
     }
 }
 
-@Composable
-fun StoryRow(store: Store) {
-    var viewing by remember { mutableStateOf<Story?>(null) }
-    var adding by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        @Composable
-        fun ring(label: String, photo: String, onClick: () -> Unit) {
-            Column(Modifier.width(76.dp).clickable(onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(Modifier.size(70.dp).border(2.dp, Pop, CircleShape).padding(4.dp).clip(CircleShape).background(Panel), contentAlignment = Alignment.Center) {
-                    val img = rememberPhoto(photo)
-                    if (img != null) Image(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) else Icon(Icons.Default.Add, "Add story", tint = Pop)
-                }
-                Text(label, color = Color.White, fontSize = 11.sp, maxLines = 1)
-            }
-        }
-        ring("Add story", "") { adding = true }
-        store.stories.filter { it.authorId !in store.blocked }.forEach { s ->
-            key(s.authorId, s.id) { ring(if (s.mine) "You" else s.author, s.photo) { viewing = s } }
-        }
-    }
-    viewing?.let { StoryView(store, it) { viewing = null } }
-    if (adding) NewStory(store) { adding = false }
-}
-
-/** Full screen 9:21 story with its song. */
-@Composable
-private fun StoryView(store: Store, story: Story, close: () -> Unit) {
-    DisposableEffect(story) {
-        val player = if (story.song.isEmpty()) null else runCatching {
-            MediaPlayer().apply { setDataSource(story.song); isLooping = true; prepare(); start() }
-        }.getOrNull()
-        onDispose { player?.release() }
-    }
-    LaunchedEffect(story) { delay(12_000); close() }
-    Dialog(close, DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(Modifier.fillMaxSize().background(Color.Black).clickable(onClick = close), contentAlignment = Alignment.Center) {
-            rememberPhoto(story.photo)?.let { Image(it, "Story", Modifier.aspectRatio(9f / 21f), contentScale = ContentScale.Crop) }
-            Text(story.author + if (story.song.isNotEmpty()) "  ♪" else "", Modifier.align(Alignment.TopStart).padding(20.dp), color = Color.White, fontWeight = FontWeight.Bold)
-            if (story.mine) TextButton({ store.removeStory(story); close() }, Modifier.align(Alignment.BottomCenter)) { Text("Delete story", color = Rose) }
-        }
-    }
-}
-
-@Composable
-private fun NewStory(store: Store, close: () -> Unit) {
-    var photo by remember { mutableStateOf("") }
-    var song by remember { mutableStateOf("") }
-    var note by remember { mutableStateOf("") }
-    val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { u -> if (u != null) photo = store.keep(u, "story") }
-    val pickSong = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { u ->
-        if (u != null) {
-            song = store.keep(u, "song")
-            note = if (File(song).length() > 4_000_000) "Song is over 4 MB: it plays on your phone only." else ""
-        }
-    }
-    AlertDialog(onDismissRequest = close, containerColor = Sheet, title = { Text("New story") },
-        text = {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                rememberPhoto(photo)?.let { Image(it, null, Modifier.height(220.dp).aspectRatio(9f / 21f).clip(RoundedCornerShape(12.dp)), contentScale = ContentScale.Crop) }
-                TextButton({ pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { Text(if (photo.isEmpty()) "Choose photo" else "Change photo", color = Pop) }
-                TextButton({ pickSong.launch("audio/*") }) { Text(if (song.isEmpty()) "Add song" else "Song added ✓", color = Pop) }
-                if (note.isNotEmpty()) Text(note, color = Dim, fontSize = 12.sp)
-            }
-        },
-        confirmButton = {
-            TextButton({
-                if (photo.isNotEmpty()) {
-                    val s = Story(System.currentTimeMillis(), store.uid, store.card.name, photo, song, true)
-                    store.addStory(s); Link.shareStory(s); close()
-                }
-            }) { Text("Share", color = Pop) }
-        },
-        dismissButton = { TextButton(close) { Text("Cancel", color = Dim) } })
-}
-
-/** Sends a post into one of the accepted chats. */
+/** Sends a post into one of the accepted chats, or out to another app. */
 @Composable
 fun SendToChat(store: Store, post: Post, close: () -> Unit) {
+    val ctx = LocalContext.current
     val ids = store.accepted.filter { it in Link.online }
-    AlertDialog(onDismissRequest = close, containerColor = Sheet, title = { Text("Send to") },
+    val author = if (post.mine) store.card.name else post.author
+    val photo = post.photo.substringBefore('|')
+    AlertDialog(onDismissRequest = close, containerColor = Sheet, title = { Text("Send post") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 if (ids.isEmpty()) Text("Nobody from your chats is in range right now.", color = Dim)
                 ids.forEach { id ->
-                    TextButton({ Link.chat(id, "Post by ${if (post.mine) store.card.name else post.author}: ${post.text}", post.photo, post.link); close() }) { Text(store.nameOf(id), color = Pop) }
+                    TextButton({ Link.chat(id, "✦ Post by $author\n${post.text}", photo, post.link); close() }) { Text("Send to ${store.nameOf(id)}", color = Pop) }
                 }
+                TextButton({ shareOut(ctx, photo, "${post.text}\n${post.link}\n— $author on Moments"); close() }) { Text("Share to other apps", color = Color.White) }
             }
         },
         confirmButton = { TextButton(close) { Text("Close", color = Dim) } })
+}
+
+private fun shareOut(ctx: Context, photo: String, text: String) {
+    runCatching {
+        val i = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text.trim())
+        if (photo.isNotEmpty()) {
+            val f = File(File(ctx.cacheDir, "share").apply { mkdirs() }, "post.jpg")
+            File(photo).copyTo(f, true)
+            i.setType("image/jpeg").putExtra(Intent.EXTRA_STREAM, androidx.core.content.FileProvider.getUriForFile(ctx, "com.moments.app.files", f))
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        ctx.startActivity(Intent.createChooser(i, "Share post"))
+    }
 }
