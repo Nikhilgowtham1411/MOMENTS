@@ -16,7 +16,7 @@ import androidx.webkit.WebViewAssetLoader
 
 private fun hex(c: Long) = "#%06X".format(c and 0xFFFFFF)
 
-/** The card editor (assets/card.html). With [who] set it shows that sample profile, read only. */
+/** The card editor (assets/card.html). With [who] set it shows another person's card, read only. */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun CardWeb(store: Store, who: Person?, onActivity: () -> Unit) {
@@ -35,7 +35,7 @@ fun CardWeb(store: Store, who: Person?, onActivity: () -> Unit) {
         val b = Uri.parse("https://appassets.androidplatform.net/assets/card.html").buildUpon()
         if (who == null) b.appendQueryParameter("name", store.card.name)
             .appendQueryParameter("following", "${store.following.size}").appendQueryParameter("met", "${store.met}")
-        else b.appendQueryParameter("who", who.name).appendQueryParameter("vibe", who.card.vibe).appendQueryParameter("tags", who.card.tags)
+        else b.appendQueryParameter("who", who.name).appendQueryParameter("name", who.name).appendQueryParameter("vibe", who.card.vibe).appendQueryParameter("tags", who.card.tags)
             .appendQueryParameter("c1", hex(who.card.bgColors[0])).appendQueryParameter("c2", hex(who.card.bgColors[1])).appendQueryParameter("c3", hex(who.card.bgColors[2]))
         b.build().toString()
     }
@@ -60,6 +60,11 @@ fun CardWeb(store: Store, who: Person?, onActivity: () -> Unit) {
                     return runCatching { chooser.launch(params.createIntent()); true }.getOrElse { files = null; false }
                 }
             }
+            if (who != null) addJavascriptInterface(object {
+                @JavascriptInterface fun photo(): String = runCatching {
+                    "data:image/jpeg;base64," + Base64.encodeToString(java.io.File(who.card.photo).readBytes(), Base64.NO_WRAP)
+                }.getOrDefault("")
+            }, "MomentsPeer")
             if (who == null) addJavascriptInterface(object {
                 @JavascriptInterface fun sync(a: String, b: String, c: String, photo: String) {
                     post {

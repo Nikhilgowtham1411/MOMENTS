@@ -57,28 +57,27 @@ data class CardStyle(
     }
 }
 
-data class Post(val id: Long, val author: String, val text: String, val photo: String = "", val likes: Int = 0, val liked: Boolean = false, val mine: Boolean = false)
+data class Post(val id: Long, val author: String, val text: String, val photo: String = "", val likes: Int = 0, val liked: Boolean = false, val mine: Boolean = false, val authorId: String = "")
 data class Msg(val mine: Boolean, val text: String, val at: Long = System.currentTimeMillis())
-/** [openCard] is false for people who only accept stranger messages. */
-data class Person(val name: String, val gender: String, val km: Int, val theatre: String, val card: CardStyle, val openCard: Boolean = true) {
-    val interests get() = card.tags.split(",").map { it.trim() }
-}
+/** A show someone is open for. [who]: 0 anyone, 1 women, 2 men may invite. */
+data class Plan(val movie: String, val theatre: String, val time: String, val who: Int)
+/** A real person met over Nearby. [openCard] is false for people who only accept stranger messages. */
+data class Person(val id: String, val name: String, val gender: String, val interests: List<String>, val card: CardStyle, val openCard: Boolean = true, val plan: Plan? = null)
 
 val allInterests = listOf("Movies", "Music", "Travel", "Food", "Sci-Fi", "Action", "Comedy", "Drama", "Books", "Gaming", "Cricket", "Tech")
 
-private fun sample(name: String, vibe: String, tags: String, a: Long, b: Long, c: Long) =
-    CardStyle(name, vibe, "", tags, "", listOf(a, b, c), 3, showMusic = false)
-
-val samplePeople = listOf(
-    Person("CineMaya", "Woman", 4, "Arcadia Cinemas", sample("CineMaya", "Sci-fi and caramel popcorn", "Sci-Fi, Travel, Food", 0xFF0F2027, 0xFF2C5364, 0xFF6DD5C3)),
-    Person("ReelArjun", "Man", 4, "Arcadia Cinemas", sample("ReelArjun", "First day first show fan", "Action, Comedy, Music", 0xFF3A0D0D, 0xFFB23A2B, 0xFFFFA04A)),
-    Person("MovieBee", "Woman", 8, "Rivermere Movies", sample("MovieBee", "Quiet films, loud laughs", "Drama, Books, Movies", 0xFF1D1B3A, 0xFF5B4B8A, 0xFFB9A5E2), false),
-    Person("PixelRavi", "Man", 8, "Rivermere Movies", sample("PixelRavi", "Late night gamer", "Gaming, Tech, Cricket", 0xFF07131F, 0xFF1D4E89, 0xFF63C7FF)),
-    Person("ChaiSita", "Woman", 9, "Arcadia Cinemas", sample("ChaiSita", "Chai, songs, long walks", "Music, Food, Travel", 0xFF2A0E1C, 0xFF9D2F63, 0xFFFFB3C8), false),
-)
-
 class Store(private val ctx: Context) {
     private val p = ctx.getSharedPreferences("moments", Context.MODE_PRIVATE)
+
+    init { dropSamples() }
+
+    /** Random id that other phones use to recognise this one. */
+    val uid: String = p.getString("uid", null) ?: List(8) { "abcdefghijklmnopqrstuvwxyz0123456789".random() }.joinToString("")
+        .also { p.edit().putString("uid", it).apply() }
+    val peers = mutableStateMapOf<String, Person>()
+    /** People whose chat request was accepted, by either side. */
+    val accepted = mutableStateListOf<String>()
+    var plan by mutableStateOf<Plan?>(null)
 
     var loggedIn by mutableStateOf(p.getBoolean("in", false)); private set
     var gender by mutableStateOf(p.getString("gender", "")!!); private set
@@ -102,16 +101,17 @@ class Store(private val ctx: Context) {
         interests.addAll(p.getStringSet("interests", setOf("Movies", "Music"))!!)
         runCatching { val a = JSONArray(p.getString("notes", "[]")); for (i in 0 until a.length()) notes.add(a.getString(i)) }
         blocked.addAll(p.getStringSet("blocked", emptySet())!!)
-        val saved = p.getString("posts", null)
-        if (saved != null) runCatching {
-            val a = JSONArray(saved)
+        accepted.addAll(p.getStringSet("accepted", emptySet())!!)
+        runCatching {
+            val o = JSONObject(p.getString("peers", "{}")!!)
+            o.keys().forEach { k -> peers[k] = personFrom(k, o.getJSONObject(k)) }
+        }
+        runCatching {
+            val a = JSONArray(p.getString("posts", "[]"))
             for (i in 0 until a.length()) a.getJSONObject(i).let {
-                posts.add(Post(it.getLong("id"), it.getString("a"), it.getString("t"), it.optString("p"), it.optInt("l"), it.optBoolean("ld"), it.optBoolean("m")))
+                posts.add(Post(it.getLong("id"), it.getString("a"), it.getString("t"), it.optString("p"), it.optInt("l"), it.optBoolean("ld"), it.optBoolean("m"), it.optString("u")))
             }
-        } else posts.addAll(listOf(
-            Post(1, "CineMaya", "Interval popcorn with new friends > watching alone 🍿", likes = 12),
-            Post(2, "ReelArjun", "FDFS plan ready. Who's in?", likes = 31),
-        ))
+        }
         runCatching {
             val o = JSONObject(p.getString("chats", "{}")!!)
             o.keys().forEach { k -> val a = o.getJSONArray(k); chats[k] = List(a.length()) { Msg(a.getJSONObject(it).getBoolean("m"), a.getJSONObject(it).getString("t"), a.getJSONObject(it).optLong("at", System.currentTimeMillis())) } }
@@ -127,7 +127,7 @@ class Store(private val ctx: Context) {
     }
     fun readNotes() { unread = 0; p.edit().putInt("unread", 0).apply() }
     fun toggleFollow(name: String) {
-        if (name in following) following.remove(name) else { following.add(name); notify("You followed $name") }
+        if (name in following) following.remove(name) else { following.add(name); notify("You followed ${nameOf(name)}") }
         p.edit().putStringSet("following", following.toSet()).apply()
     }
     fun setNearby(show: Boolean, full: Boolean, minutes: Int) {
@@ -142,7 +142,7 @@ class Store(private val ctx: Context) {
     fun addFriend(name: String) {
         if (name in friends) return
         friends.add(name); p.edit().putStringSet("friends", friends.toSet()).apply()
-        notify("$name (sample) accepted your friend request")
+        notify("You and ${nameOf(name)} are now friends")
     }
     /** Stranger messages disappear after the chosen time. Friends' messages stay. */
     fun purge() {
@@ -199,9 +199,89 @@ class Store(private val ctx: Context) {
         p.edit().putInt("met", met).putStringSet("metWith", p.getStringSet("metWith", emptySet())!! + name).apply()
     }
 
+    fun nameOf(id: String) = peers[id]?.name ?: "Someone"
+
+    /** Removes the made-up people and posts that earlier test builds stored. */
+    private fun dropSamples() {
+        if (p.getBoolean("v2", false)) return
+        val mine = JSONArray()
+        runCatching {
+            val a = JSONArray(p.getString("posts", "[]"))
+            for (i in 0 until a.length()) a.getJSONObject(i).let { if (it.optBoolean("m")) mine.put(it) }
+        }
+        val e = p.edit().putBoolean("v2", true).putString("posts", mine.toString())
+        listOf("chats", "following", "friends", "blocked", "notes", "unread", "met", "metWith").forEach { e.remove(it) }
+        e.apply()
+    }
+
+    fun personFrom(id: String, o: JSONObject): Person {
+        val bg = o.optJSONArray("c")
+        val d = CardStyle()
+        val colors = if (bg != null && bg.length() == 3) List(3) { bg.optLong(it) or 0xFF000000L } else d.bgColors
+        val name = o.optString("name").trim().take(24).ifEmpty { "Someone" }
+        val tags = o.optString("tags").take(120)
+        val card = CardStyle(name = name, vibe = o.optString("vibe").take(80), tags = tags, bgColors = colors,
+            bgCount = o.optInt("n", 3).coerceIn(1, 3), photo = o.optString("photo"), showMusic = false)
+        return Person(id, name, o.optString("g").take(8), tags.split(",").map { it.trim() }.filter { it.isNotEmpty() }, card, o.optBoolean("full"))
+    }
+
+    fun putPeer(person: Person) {
+        peers[person.id] = person
+        val o = JSONObject()
+        peers.values.forEach {
+            o.put(it.id, JSONObject().put("name", it.name).put("g", it.gender).put("tags", it.card.tags).put("vibe", it.card.vibe)
+                .put("c", JSONArray(it.card.bgColors)).put("n", it.card.bgCount).put("photo", it.card.photo).put("full", it.openCard))
+        }
+        p.edit().putString("peers", o.toString()).apply()
+    }
+
+    fun accept(id: String) {
+        if (id !in accepted) accepted.add(id)
+        p.edit().putStringSet("accepted", accepted.toSet()).apply()
+        openChat(id)
+    }
+
+    private fun hiddenKey(post: Post) = "${post.authorId}:${post.id}"
+
+    fun addRemotePost(post: Post) {
+        if (hiddenKey(post) in p.getStringSet("hidden", emptySet())!!) return
+        val i = posts.indexOfFirst { it.id == post.id && it.authorId == post.authorId }
+        if (i >= 0) posts[i] = post.copy(likes = posts[i].likes, liked = posts[i].liked)
+        else {
+            val at = posts.indexOfFirst { it.id < post.id }
+            posts.add(if (at < 0) posts.size else at, post)
+        }
+        posts.filter { !it.mine }.drop(40).forEach { removePost(it) }
+        savePosts()
+    }
+
+    fun removePost(post: Post) {
+        posts.removeAll { it.id == post.id && it.authorId == post.authorId }
+        if (post.photo.isNotEmpty()) File(post.photo).delete()
+        savePosts()
+    }
+
+    fun hidePost(post: Post) {
+        p.edit().putStringSet("hidden", p.getStringSet("hidden", emptySet())!! + hiddenKey(post)).apply()
+        removePost(post)
+    }
+
+    /** A like from another phone, counted once per person. */
+    fun remoteLike(postId: Long, from: String, on: Boolean) {
+        val i = posts.indexOfFirst { it.mine && it.id == postId }
+        if (i < 0) return
+        val key = "$postId:$from"
+        val likers = p.getStringSet("likers", emptySet())!!
+        if (on == (key in likers)) return
+        p.edit().putStringSet("likers", if (on) likers + key else likers - key).apply()
+        posts[i] = posts[i].copy(likes = (posts[i].likes + if (on) 1 else -1).coerceAtLeast(0))
+        if (on) notify("${nameOf(from)} liked your post")
+        savePosts()
+    }
+
     fun savePosts() {
         val a = JSONArray()
-        posts.forEach { a.put(JSONObject().put("id", it.id).put("a", it.author).put("t", it.text).put("p", it.photo).put("l", it.likes).put("ld", it.liked).put("m", it.mine)) }
+        posts.forEach { a.put(JSONObject().put("id", it.id).put("a", it.author).put("t", it.text).put("p", it.photo).put("l", it.likes).put("ld", it.liked).put("m", it.mine).put("u", it.authorId)) }
         p.edit().putString("posts", a.toString()).apply()
     }
 
@@ -216,6 +296,8 @@ class Store(private val ctx: Context) {
     fun block(name: String) {
         if (name !in blocked) blocked.add(name)
         chats.remove(name); saveChats()
+        accepted.remove(name); p.edit().putStringSet("accepted", accepted.toSet()).apply()
+        posts.filter { it.authorId == name }.forEach { removePost(it) }
         following.remove(name); friends.remove(name)
         p.edit().putStringSet("friends", friends.toSet()).apply()
         p.edit().putStringSet("following", following.toSet()).apply()

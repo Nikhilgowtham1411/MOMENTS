@@ -17,85 +17,56 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.delay
-
-private val radii = listOf(2, 5, 10)
+import androidx.compose.ui.text.style.TextAlign
 
 @Composable
 fun Movie(store: Store, onBack: () -> Unit, onPerson: (String) -> Unit, onChat: (String) -> Unit) {
     var tab by rememberSaveable { mutableStateOf(0) }
-    var movie by rememberSaveable { mutableStateOf("Starlight Highway") }
-    var theatre by rememberSaveable { mutableStateOf("Arcadia Cinemas") }
-    var time by rememberSaveable { mutableStateOf("6 PM today") }
+    var movie by rememberSaveable { mutableStateOf(store.plan?.movie ?: "") }
+    var theatre by rememberSaveable { mutableStateOf(store.plan?.theatre ?: "") }
+    var time by rememberSaveable { mutableStateOf(store.plan?.time ?: "") }
     var who by rememberSaveable { mutableStateOf(0) }
-    // 0 = form, 1 = searching, 2 = results
-    var stage by rememberSaveable { mutableStateOf(0) }
-    var radius by rememberSaveable { mutableStateOf(0) }
-    var open by rememberSaveable { mutableStateOf(false) }
-    var invite by rememberSaveable { mutableStateOf<String?>(null) }
-    var notify by rememberSaveable { mutableStateOf(false) }
+    var searched by rememberSaveable { mutableStateOf(false) }
+    val mine = store.plan
 
-    val wanted = samplePeople.filter { it.name !in store.blocked && (who == 0 || (who == 1 && it.gender == "Woman") || (who == 2 && it.gender == "Man")) }
-    val found = wanted.filter { it.km <= radii[radius] }
-
-    LaunchedEffect(stage) {
-        if (stage == 1) {
-            while (true) {
-                delay(1800)
-                if (wanted.any { it.km <= radii[radius] } || radius == radii.lastIndex) break
-                radius++
-            }
-            stage = 2
-        }
-    }
-    LaunchedEffect(open) {
-        if (open && invite == null) { delay(5000); invite = wanted.firstOrNull()?.name; invite?.let { store.notify("$it (sample) sent you a popcorn invite") } }
-    }
+    fun matches(gender: String, pick: Int) = pick == 0 || (pick == 1 && gender == "Woman") || (pick == 2 && gender == "Man")
+    val found = Link.online.keys.mapNotNull { store.peers[it] }.filter {
+        val plan = it.plan
+        plan != null && it.id !in store.blocked && matches(it.gender, who) && matches(store.gender, plan.who)
+    }.sortedByDescending { it.plan?.movie.equals(movie.trim(), true) }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         TopBar("Movie", onBack)
-        Text("Test mode: people shown here are sample profiles, not real users.", color = Dim, fontSize = 12.sp)
-        Choices(listOf("Find Open", "I'm Open"), tab) { tab = it; stage = 0; radius = 0 }
-        if (!(tab == 1 && open) && stage == 0) {
-            Field(movie, "Movie") { movie = it }
-            Field(theatre, "Theatre") { theatre = it }
-            Field(time, "Show time") { time = it }
-            Text(if (tab == 0) "Show me" else "Who can invite me", color = Dim)
+        GoLive(store)
+        Choices(listOf("Find Open", "I'm Open"), tab) { tab = it; searched = false }
+        if (tab == 0) {
+            Field(movie, "Movie (to sort matches)") { movie = it.take(60) }
+            Text("Show me", color = Dim)
             Choices(listOf("Anyone", "Women only", "Men only"), who) { who = it }
-            val ready = movie.isNotBlank() && theatre.isNotBlank() && time.isNotBlank()
-            if (tab == 0) BigButton("Find nearby") { if (ready) { radius = 0; notify = false; stage = 1 } }
-            else BigButton("Go Open 🍿") { if (ready) { invite = null; open = true } }
-        }
-        if (tab == 1 && open) {
-            PersonRow("${store.card.name} (you)", "$movie • $theatre • $time", store.card) { onPerson("") }
-            Text("Your card is open for this show.", color = Color.White)
-            val who2 = samplePeople.firstOrNull { it.name == invite && it.name !in store.blocked }
-            if (who2 == null) Text("Waiting for invites…", color = Dim)
+            if (!searched) BigButton("Find nearby") { searched = true }
             else {
-                Text("New invite", color = Pop, fontWeight = FontWeight.Bold)
-                PersonRow(who2.name, who2.theatre, who2.card) { onPerson(who2.name) }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    BigButton("Accept", Modifier.weight(1f)) { open = false; invite = null; store.openChat(who2.name); onChat(who2.name) }
-                    BigButton("Decline", Modifier.weight(1f), Panel, Color.White) { invite = "" }
+                if (found.isEmpty()) { Radar(); Text("Nobody nearby is open for a show yet.", Modifier.fillMaxWidth(), color = Dim, textAlign = TextAlign.Center) }
+                found.forEach { person ->
+                    val plan = person.plan ?: return@forEach
+                    PersonRow(person.name, "${plan.movie} • ${plan.theatre} • ${plan.time}", person.card) { if (person.openCard) onPerson(person.id) }
+                    BigButton(if (person.id in store.accepted) "Open chat" else if (person.id in Link.asked) "Popcorn sent…" else "🍿 Offer popcorn") {
+                        if (person.id in store.accepted) onChat(person.id) else Link.ask(person.id, "movie")
+                    }
                 }
             }
-            TextButton({ open = false; invite = null }) { Text("Close my card", color = Rose) }
-        }
-        if (tab == 0 && stage == 1) Radar(radii[radius])
-        if (tab == 0 && stage == 2) {
-            Text(if (found.isEmpty()) "No one yet within ${radii[radius]} km" else "${found.size} open within ${radii[radius]} km", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-            if (found.isEmpty()) {
-                if (notify) Text("Saved on this phone. Real notifications need the server (not added yet).", color = Dim)
-                else BigButton("Notify me") { notify = true }
+        } else if (mine == null) {
+            Field(movie, "Movie") { movie = it.take(60) }
+            Field(theatre, "Theatre") { theatre = it.take(60) }
+            Field(time, "Show time") { time = it.take(30) }
+            Text("Who can invite me", color = Dim)
+            Choices(listOf("Anyone", "Women only", "Men only"), who) { who = it }
+            BigButton("Go Open 🍿") {
+                if (movie.isNotBlank() && theatre.isNotBlank() && time.isNotBlank()) { store.plan = Plan(movie.trim(), theatre.trim(), time.trim(), who); Link.hello() }
             }
-            found.forEach { person ->
-                var offered by rememberSaveable(person.name) { mutableStateOf(false) }
-                LaunchedEffect(offered) { if (offered) { delay(2000); store.openChat(person.name); offered = false; onChat(person.name) } }
-                PersonRow(person.name, person.theatre, person.card) { onPerson(person.name) }
-                if (!person.theatre.equals(theatre.trim(), true)) Text("Different theatre: plan to meet before or after the show.", color = Rose, fontSize = 12.sp)
-                BigButton(if (offered) "Popcorn sent…" else "🍿 Offer popcorn") { offered = true }
-            }
-            TextButton({ stage = 0; radius = 0 }) { Text("Search again", color = Pop) }
+        } else {
+            PersonRow("${store.card.name} (you)", "${mine.movie} • ${mine.theatre} • ${mine.time}", store.card) { onPerson("") }
+            Text(if (Link.running) "Your card is open for this show. Invites pop up here." else "Go live above so that people can see this.", color = Color.White)
+            TextButton({ store.plan = null; Link.hello() }) { Text("Close my card", color = Rose) }
         }
     }
 }
@@ -112,19 +83,15 @@ fun PersonRow(title: String, sub: String, card: CardStyle, onClick: () -> Unit) 
 }
 
 @Composable
-private fun Radar(km: Int) {
+private fun Radar() {
     val pulse by rememberInfiniteTransition(label = "radar").animateFloat(0f, 1f, infiniteRepeatable(tween(1500, easing = LinearEasing)), label = "pulse")
-    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(240.dp), contentAlignment = Alignment.Center) {
-            Canvas(Modifier.fillMaxSize()) {
-                for (i in 0..2) {
-                    val q = (pulse + i / 3f) % 1f
-                    drawCircle(Pop.copy(alpha = 1f - q), size.minDimension / 2 * q, style = Stroke(2.dp.toPx()))
-                }
+    Box(Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.size(200.dp)) {
+            for (i in 0..2) {
+                val q = (pulse + i / 3f) % 1f
+                drawCircle(Pop.copy(alpha = 1f - q), size.minDimension / 2 * q, style = Stroke(2.dp.toPx()))
             }
-            Text("🍿", fontSize = 42.sp)
         }
-        Text("Searching within $km km", color = Color.White, fontSize = 18.sp)
-        if (km > 2) Text("No one yet, widening search", color = Dim)
+        Text("🍿", fontSize = 42.sp)
     }
 }

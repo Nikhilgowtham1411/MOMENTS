@@ -2,7 +2,11 @@ package com.moments.app
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
+import android.os.Build
+import java.io.File
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -72,15 +76,24 @@ fun Choices(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
     }
 }
 
-@Composable
-fun rememberPhoto(path: String): ImageBitmap? = remember(path) {
-    if (path.isEmpty()) null else runCatching {
+/** Decodes a picture at most [max] pixels wide or tall, upright as the camera took it. */
+fun loadBitmap(path: String, max: Int): Bitmap? = runCatching {
+    if (Build.VERSION.SDK_INT >= 28) ImageDecoder.decodeBitmap(ImageDecoder.createSource(File(path))) { d, info, _ ->
+        d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        val big = maxOf(info.size.width, info.size.height)
+        if (big > max) d.setTargetSize((info.size.width * max / big).coerceAtLeast(1), (info.size.height * max / big).coerceAtLeast(1))
+    } else {
         val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(path, o)
         var s = 1
-        while (maxOf(o.outWidth, o.outHeight) / s > 1200) s *= 2
-        BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = s })?.asImageBitmap()
-    }.getOrNull()
+        while (maxOf(o.outWidth, o.outHeight) / s > max) s *= 2
+        BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = s })
+    }
+}.getOrNull()
+
+@Composable
+fun rememberPhoto(path: String): ImageBitmap? = remember(path) {
+    if (path.isEmpty()) null else loadBitmap(path, 1200)?.asImageBitmap()
 }
 
 /** The app wears the colours of the owner's ID card. */

@@ -1,14 +1,14 @@
 package com.moments.app
 
 import androidx.compose.foundation.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -17,74 +17,126 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+private fun clock(at: Long) = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(at))
+private val Live = Color(0xFF5BE38B)
+
+/** Avatar with a green dot while the person is connected. */
+@Composable
+private fun Face(card: CardStyle, size: Int, on: Boolean) {
+    Box(contentAlignment = Alignment.BottomEnd) {
+        Avatar(card, size)
+        if (on) Box(Modifier.size((size / 4).dp).background(Ink, CircleShape).padding(2.dp).background(Live, CircleShape))
+    }
+}
 
 @Composable
 fun Chats(store: Store, onActivity: () -> Unit, onChat: (String) -> Unit) {
     Column(Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         TopBar("Chats") { Bell(store, onActivity) }
-        if (store.chats.isEmpty()) Text("No chats yet. Offer popcorn or accept an invite in Movie.", color = Dim)
-        store.chats.keys.sorted().forEach { name ->
-            val person = samplePeople.firstOrNull { it.name == name } ?: return@forEach
-            PersonRow(name, store.chats[name]?.lastOrNull()?.text ?: if (name in store.friends) "Say hi" else "Stranger chat", person.card) { onChat(name) }
+        val ids = store.chats.keys.filter { it in store.peers && it !in store.blocked }
+            .sortedByDescending { store.chats[it]?.lastOrNull()?.at ?: 0L }
+        if (ids.isEmpty()) Column(Modifier.fillMaxWidth().glass().padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("💬", fontSize = 42.sp)
+            Text("No chats yet", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            Text("Go live in Nearby and send someone a request.", color = Dim, fontSize = 13.sp)
+        }
+        ids.forEach { id ->
+            val person = store.peers[id] ?: return@forEach
+            val last = store.chats[id]?.lastOrNull()
+            Row(Modifier.fillMaxWidth().glass(22).clickable { onChat(id) }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Face(person.card, 54, id in Link.online)
+                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                    Text(person.name, color = Color.White, fontWeight = FontWeight.Bold)
+                    Text(last?.let { (if (it.mine) "You: " else "") + it.text } ?: "Say hi 👋", color = Dim, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Column(horizontalAlignment = Alignment.End) {
+                    if (last != null) Text(clock(last.at), color = Dim, fontSize = 11.sp)
+                    if (id in store.friends) Text("Friend ✨", color = Pop, fontSize = 11.sp)
+                }
+            }
         }
     }
 }
 
 @Composable
-fun ChatThread(store: Store, name: String, onBack: () -> Unit, onPerson: () -> Unit) {
+fun ChatThread(store: Store, id: String, onBack: () -> Unit, onPerson: () -> Unit) {
     val ctx = LocalContext.current
-    val msgs = store.chats[name] ?: emptyList()
+    val person = store.peers[id]
+    if (person == null) { Column(Modifier.fillMaxSize()) { TopBar("Chat", onBack) }; return }
+    val msgs = store.chats[id] ?: emptyList()
     var text by rememberSaveable { mutableStateOf("") }
     var menu by remember { mutableStateOf(false) }
-    var metDone by remember(name) { mutableStateOf(store.hasMet(name)) }
     val list = rememberLazyListState()
-    val friend = name in store.friends
-    var asked by rememberSaveable(name) { mutableStateOf(false) }
-    val canSeeCard = friend || samplePeople.firstOrNull { it.name == name }?.openCard == true
-    LaunchedEffect(asked) { if (asked && !friend) { delay(3000); store.addFriend(name) } }
-    LaunchedEffect(name) { while (true) { store.purge(); delay(30_000) } }
-    LaunchedEffect(msgs.size) {
-        if (msgs.isNotEmpty()) list.animateScrollToItem(msgs.size - 1)
-        if (msgs.lastOrNull()?.mine == true) {
-            delay(1200)
-            store.send(name, Msg(false, listOf("Sounds good! 🍿", "See you at the popcorn counter.", "Cool, which row of the queue? Kidding 😄", "Nice, see you there!")[(msgs.size / 2) % 4]))
-        }
-    }
-    Column(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
-        TopBar(name, onBack) {
-            if (canSeeCard) IconButton(onPerson) { Icon(Icons.Default.Badge, "ID card", tint = Color.White) }
-            IconButton({ sharePlan(ctx, "I'm meeting a new friend ($name on Moments). I'll message you after. Please check on me if I don't.") }) { Icon(Icons.Default.Shield, "Share my plan", tint = Pop) }
+    val friend = id in store.friends
+    val on = id in Link.online
+    DisposableEffect(id) { Link.reading = id; onDispose { Link.reading = null } }
+    LaunchedEffect(id) { while (true) { store.purge(); delay(30_000) } }
+    LaunchedEffect(msgs.size) { if (msgs.isNotEmpty()) list.animateScrollToItem(msgs.size - 1) }
+    fun send(t: String) { if (on && t.isNotBlank()) { Link.chat(id, t.trim()); text = "" } }
+
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().background(Color(0x66120717)).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
+            Row(Modifier.weight(1f).clickable(enabled = person.openCard || friend) { onPerson() }, verticalAlignment = Alignment.CenterVertically) {
+                Face(person.card, 42, on)
+                Column(Modifier.padding(start = 10.dp)) {
+                    Text(person.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp, maxLines = 1)
+                    Text(if (on) "nearby now" else "out of range", color = if (on) Live else Dim, fontSize = 12.sp)
+                }
+            }
+            IconButton({ sharePlan(ctx, "I'm meeting a new friend (${person.name} on Moments). I'll message you after. Please check on me if I don't.") }) { Icon(Icons.Default.Shield, "Share my plan", tint = Pop) }
             Box {
                 IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "More", tint = Color.White) }
                 DropdownMenu(menu, { menu = false }) {
-                    DropdownMenuItem({ Text("Block and report") }, { menu = false; store.block(name); onBack() })
+                    DropdownMenuItem({ Text(if (store.hasMet(id)) "Marked as met ✓" else "We met") }, { menu = false; store.addMet(id) })
+                    DropdownMenuItem({ Text("Block and report") }, { menu = false; onBack(); Link.block(id) })
                 }
             }
         }
-        Row(Modifier.fillMaxWidth().glass(18).padding(start = 14.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp).fillMaxWidth().glass(18).padding(start = 14.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(if (friend) "You are friends ✨" else "Stranger chat • vanishes after ${ttlLabel(store.ttl)}", Modifier.weight(1f).padding(vertical = 12.dp), color = Pop, fontSize = 13.sp)
-            if (!friend) TextButton({ asked = true }, enabled = !asked) { Text(if (asked) "Request sent" else "Add friend", color = Color.White) }
+            if (!friend) TextButton({ Link.friend(id) }, enabled = on && id !in Link.friendAsked) {
+                Text(if (id in Link.friendWaiting) "Accept friend" else if (id in Link.friendAsked) "Request sent" else "Add friend", color = Color.White)
+            }
         }
-        LazyColumn(Modifier.weight(1f), list, contentPadding = PaddingValues(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        LazyColumn(Modifier.weight(1f).padding(horizontal = 12.dp), list, contentPadding = PaddingValues(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (msgs.isEmpty()) item { Text("Say something nice. Don't share your address, OTP or ticket QR.", Modifier.fillMaxWidth().padding(24.dp), color = Dim, fontSize = 13.sp) }
             items(msgs) { m ->
-                Box(Modifier.fillMaxWidth(), contentAlignment = if (m.mine) Alignment.CenterEnd else Alignment.CenterStart) {
-                    Text(m.text, Modifier.widthIn(max = 280.dp).clip(RoundedCornerShape(16.dp)).background(if (m.mine) Pop else Color(0x2EFFFFFF)).padding(12.dp), color = if (m.mine) Ink else Color.White)
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = if (m.mine) Alignment.End else Alignment.Start) {
+                    val shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = if (m.mine) 20.dp else 4.dp, bottomEnd = if (m.mine) 4.dp else 20.dp)
+                    Text(m.text, Modifier.widthIn(max = 290.dp).clip(shape)
+                        .background(if (m.mine) Brush.linearGradient(listOf(Color(0xFFFFC9A8), Color(0xFFFF7E91))) else SolidColor(Color(0x2EFFFFFF)))
+                        .padding(horizontal = 14.dp, vertical = 10.dp), color = if (m.mine) Ink else Color.White)
+                    Text(clock(m.at), Modifier.padding(horizontal = 6.dp, vertical = 2.dp), color = Dim, fontSize = 10.sp)
                 }
             }
         }
-        TextButton({ if (!metDone) { metDone = true; store.addMet(name) } }, Modifier.align(Alignment.CenterHorizontally)) {
-            Text(if (metDone) "Marked as met ✓" else "We met", color = Pop, fontWeight = FontWeight.Bold)
+        if (!on) Text("${person.name} is out of range. You can send when you are both nearby.", Modifier.padding(horizontal = 16.dp), color = Rose, fontSize = 12.sp)
+        else if (msgs.size < 6) Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("Hi 👋", "Which show?", "Meet at the popcorn counter? 🍿", "On my way").forEach { quick ->
+                Text(quick, Modifier.glass(18).clickable { send(quick) }.padding(horizontal = 14.dp, vertical = 8.dp), color = Color.White, fontSize = 13.sp)
+            }
         }
-        Row(Modifier.padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(text, { text = it }, Modifier.weight(1f), placeholder = { Text("Message") }, shape = RoundedCornerShape(24.dp), maxLines = 4)
-            IconButton({ if (text.isNotBlank()) { store.send(name, Msg(true, text.trim())); text = "" } }) { Icon(Icons.AutoMirrored.Filled.Send, "Send", tint = Pop) }
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            TextField(text, { text = it.take(1000) }, Modifier.weight(1f), placeholder = { Text("Message") }, shape = RoundedCornerShape(26.dp), maxLines = 4,
+                colors = TextFieldDefaults.colors(focusedContainerColor = Color(0x26FFFFFF), unfocusedContainerColor = Color(0x1AFFFFFF),
+                    focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))
+            Box(Modifier.padding(start = 8.dp).size(52.dp).clip(CircleShape)
+                .background(Brush.linearGradient(listOf(Color(0xFFFFC9A8), Color(0xFFFF6F91)))).clickable(enabled = on) { send(text) },
+                contentAlignment = Alignment.Center) { Icon(Icons.AutoMirrored.Filled.Send, "Send", tint = Ink) }
         }
-        Text("Demo chat: replies are automatic.", color = Dim, fontSize = 11.sp)
     }
 }

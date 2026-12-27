@@ -28,13 +28,13 @@ fun ActivityScreen(store: Store, onBack: () -> Unit, onPerson: (String) -> Unit)
             1 -> {
                 if (store.following.isEmpty()) Text("You are not following anyone. Try the Nearby tab.", color = Dim)
                 store.following.toList().forEach { n ->
-                    val s = samplePeople.firstOrNull { it.name == n } ?: return@forEach
-                    PersonRow(n, "Following", s.card) { onPerson(n) }
-                    TextButton({ store.toggleFollow(n) }) { Text("Unfollow $n", color = Rose) }
+                    val s = store.peers[n] ?: return@forEach
+                    PersonRow(s.name, "Following", s.card) { onPerson(n) }
+                    TextButton({ store.toggleFollow(n) }) { Text("Unfollow ${s.name}", color = Rose) }
                 }
             }
             2 -> {
-                val liked = store.posts.filter { it.liked && it.author !in store.blocked }
+                val liked = store.posts.filter { it.liked && it.authorId !in store.blocked }
                 if (liked.isEmpty()) Text("Moments you like show here.", color = Dim)
                 liked.forEach { PostCard(store, it, onPerson) }
             }
@@ -44,13 +44,13 @@ fun ActivityScreen(store: Store, onBack: () -> Unit, onPerson: (String) -> Unit)
                 if (store.blocked.isEmpty()) Text("No one", color = Dim)
                 store.blocked.toList().forEach { n ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(n, Modifier.weight(1f), color = Color.White)
+                        Text(store.nameOf(n), Modifier.weight(1f), color = Color.White)
                         TextButton({ store.unblock(n) }) { Text("Unblock", color = Pop) }
                     }
                 }
                 Text("Safety", color = Color.White, fontSize = 17.sp)
                 Line("Meet in public places. Tell a friend your plan. Never share OTPs, ticket QR codes, PNR or your home address. Don't send money.")
-                BigButton("Log out", color = Panel, content = Rose) { store.logout() }
+                BigButton("Log out", color = Panel, content = Rose) { store.logout(); Link.refresh() }
             }
         }
     }
@@ -58,12 +58,14 @@ fun ActivityScreen(store: Store, onBack: () -> Unit, onPerson: (String) -> Unit)
 
 @Composable
 fun PersonCard(store: Store, name: String, onBack: () -> Unit, onChat: (String) -> Unit) {
-    val s = samplePeople.firstOrNull { it.name == name && it.name !in store.blocked }
+    val s = store.peers[name]?.takeIf { it.id !in store.blocked && (it.openCard || it.id in store.friends) }
     Column(Modifier.fillMaxSize()) {
         TopBar("Moments ID", onBack) {
             if (s != null) {
                 TextButton({ store.toggleFollow(name) }) { Text(if (name in store.following) "Following" else "Follow", color = Pop) }
-                TextButton({ store.openChat(name); onChat(name) }) { Text("Say hi", color = Pop) }
+                TextButton({ if (name in store.accepted) onChat(name) else Link.ask(name, "hi") }, enabled = name in store.accepted || (name in Link.online && name !in Link.asked)) {
+                    Text(if (name in Link.asked) "Asked…" else if (name in store.accepted) "Chat" else "Say hi", color = Pop)
+                }
             }
         }
         if (s == null) Text("This card is not available.", Modifier.padding(16.dp), color = Dim)

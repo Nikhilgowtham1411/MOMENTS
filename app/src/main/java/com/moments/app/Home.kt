@@ -70,7 +70,8 @@ fun Feed(store: Store, onActivity: () -> Unit, onPerson: (String) -> Unit) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item { TopBar("Home") { Bell(store, onActivity) } }
         item { BigButton("+ Share a moment") { writing = true } }
-        items(store.posts.filter { it.author !in store.blocked }, key = { it.id }) { PostCard(store, it, onPerson) }
+        if (store.posts.isEmpty()) item { Text("No posts yet. Share the first one. Posts from people near you appear when both phones have Nearby live.", color = Dim) }
+        items(store.posts.filter { it.authorId !in store.blocked }, key = { "${it.authorId}:${it.id}" }) { PostCard(store, it, onPerson) }
     }
     if (writing) NewPost(store) { writing = false }
 }
@@ -91,8 +92,9 @@ private fun NewPost(store: Store, close: () -> Unit) {
         confirmButton = {
             TextButton({
                 if (text.isNotBlank() || photo.isNotEmpty()) {
-                    store.posts.add(0, Post(System.currentTimeMillis(), store.card.name, text.trim(), photo, mine = true))
-                    store.savePosts(); close()
+                    val post = Post(System.currentTimeMillis(), store.card.name, text.trim(), photo, mine = true)
+                    store.posts.add(0, post)
+                    store.savePosts(); Link.share(post); close()
                 }
             }) { Text("Post", color = Pop) }
         },
@@ -101,24 +103,25 @@ private fun NewPost(store: Store, close: () -> Unit) {
 
 @Composable
 fun PostCard(store: Store, post: Post, onPerson: (String) -> Unit) {
-    fun change(f: (Post) -> Post?) {
-        val i = store.posts.indexOfFirst { it.id == post.id }
+    fun like() {
+        val i = store.posts.indexOfFirst { it.id == post.id && it.authorId == post.authorId }
         if (i < 0) return
-        val n = f(store.posts[i])
-        if (n == null) store.posts.removeAt(i) else store.posts[i] = n
+        val old = store.posts[i]
+        store.posts[i] = old.copy(liked = !old.liked, likes = (old.likes + if (old.liked) -1 else 1).coerceAtLeast(0))
         store.savePosts()
+        if (!old.mine) Link.like(old.authorId, old.id, !old.liked)
     }
     Column(Modifier.fillMaxWidth().glass(28).padding(16.dp)) {
-        Text(if (post.mine) store.card.name else post.author, Modifier.clickable { onPerson(if (post.mine) "" else post.author) }, color = Pop, fontWeight = FontWeight.Bold)
+        Text(if (post.mine) store.card.name else post.author, Modifier.clickable { onPerson(if (post.mine) "" else post.authorId) }, color = Pop, fontWeight = FontWeight.Bold)
         if (post.text.isNotEmpty()) Text(post.text, Modifier.padding(top = 6.dp), color = Color.White)
-        rememberPhoto(post.photo)?.let { Image(it, null, Modifier.padding(top = 8.dp).fillMaxWidth().height(220.dp).clip(RoundedCornerShape(14.dp)), contentScale = ContentScale.Crop) }
+        rememberPhoto(post.photo)?.let { Image(it, null, Modifier.padding(top = 8.dp).fillMaxWidth().height(320.dp).clip(RoundedCornerShape(14.dp)), contentScale = ContentScale.Crop) }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton({ if (!post.liked) store.notify("You liked a post by ${post.author}"); change { it.copy(liked = !it.liked, likes = it.likes + if (it.liked) -1 else 1) } }) {
+            IconButton({ like() }) {
                 Icon(if (post.liked) Icons.Default.Favorite else Icons.Default.FavoriteBorder, "Like", tint = if (post.liked) Rose else Dim)
             }
             Text("${post.likes}", color = Dim)
             Spacer(Modifier.weight(1f))
-            TextButton({ change { null } }) { Text(if (post.mine) "Delete" else "Hide", color = Dim) }
+            TextButton({ if (post.mine) { store.removePost(post); Link.unshare(post.id) } else store.hidePost(post) }) { Text(if (post.mine) "Delete" else "Hide", color = Dim) }
         }
     }
 }

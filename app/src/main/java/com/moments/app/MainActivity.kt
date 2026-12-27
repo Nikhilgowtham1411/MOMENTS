@@ -1,6 +1,7 @@
 package com.moments.app
 
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -37,7 +38,10 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val bars = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         enableEdgeToEdge(bars, bars)
+        // No screenshots or screen recording anywhere in the app, and a blank preview in recent apps.
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         val store = Store(applicationContext)
+        Link.attach(applicationContext, store)
         Updates.schedule(applicationContext)
         setContent {
             MaterialTheme(darkColorScheme(primary = Pop, onPrimary = Ink, background = Ink, surface = Panel, onSurface = Color.White)) {
@@ -48,6 +52,9 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    override fun onStart() { super.onStart(); Link.visible(true) }
+    override fun onStop() { Link.visible(false); super.onStop() }
 }
 
 /** Routes: home, chats, nearby, moments, me, activity, movie, chat:<name>, card:<name> */
@@ -71,6 +78,9 @@ private fun App(store: Store) {
             1 -> Box(Modifier.safeDrawingPadding()) { Auth(store) }
             else -> {
                 BackHandler(stack.size > 1) { back() }
+                LaunchedEffect(Unit) { Link.refresh() }
+                LaunchedEffect(Link.openNow) { Link.openNow?.let { Link.openNow = null; go("chat:$it") } }
+                Link.incoming.firstOrNull()?.let { ask -> Invite(store, ask) }
                 Scaffold(containerColor = Color.Transparent, contentColor = Color.White, bottomBar = {
                     if (route in tabs.map { it.first }) Dock(tabs, route, ::tab)
                 }) { pad ->
@@ -114,4 +124,20 @@ private fun Dock(tabs: List<Triple<String, String, androidx.compose.ui.graphics.
             }
         }
     }
+}
+
+/** Someone nearby wants to chat; shown on whichever screen is open. */
+@Composable
+private fun Invite(store: Store, ask: Ask) {
+    val person = store.peers[ask.id] ?: return
+    AlertDialog(onDismissRequest = {}, containerColor = Sheet,
+        title = { Text(if (ask.kind == "movie") "🍿 Popcorn invite" else "A stranger wants to chat") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                PersonRow(person.name, person.interests.joinToString(" • "), person.card) {}
+                Text("Chat opens only if you accept.", color = Dim)
+            }
+        },
+        confirmButton = { TextButton({ Link.answer(ask.id, true) }) { Text("Accept", color = Pop) } },
+        dismissButton = { TextButton({ Link.answer(ask.id, false) }) { Text("No", color = Dim) } })
 }

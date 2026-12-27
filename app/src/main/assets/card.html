@@ -254,7 +254,7 @@ function defaultState(){
  const vibe=Q.get('vibe')||'Here for good moments.',tags=(Q.get('tags')||'Movies,Music,Travel').split(',').slice(0,3);
  const c1=Q.get('c1')||'#1c0b26',c2=Q.get('c2')||'#6e1f45',c3=Q.get('c3')||'#ff8c6b';
  const els=[
- mk('image',{x:19,y:14,w:160,h:160,style:{bw:3,bc:'#ff9b78',shadow:34,sc:'#ff7a50'},content:{src:AVATAR,frame:'circle'}}),
+ mk('image',{x:19,y:14,w:160,h:160,style:{bw:3,bc:'#ff9b78',shadow:34,sc:'#ff7a50'},content:{src:(window.MomentsPeer&&MomentsPeer.photo())||AVATAR,frame:'circle'}}),
  mk('badge',{x:30,y:6,scale:.78,rot:-8,content:{text:'New on Moments',icon:'✨'}}),
  mk('text',{x:188,y:36,w:186,h:92,style:{font:'Playfair Display',size:34,weight:500,color:'#fbeee6',lh:1.1},content:{text:MYNAME}}),
  mk('music',{x:208,y:134,scale:.66}),
@@ -263,6 +263,7 @@ function defaultState(){
  ...tags.map((t,i)=>mk('interest',{x:24+i*120,y:306,scale:.78,content:{text:t.trim(),icon:['sparkle','music','camera'][i]}})),
  mk('stats',{x:20,y:356,scale:.72,content:{items:[{v:'0',l:'Followers'},{v:'0',l:'Buddies'},{v:'0',l:'Following'}]}}),
  mk('image',{x:262,y:342,w:108,h:118,rot:7,content:{src:MOUNT,frame:'polaroid',caption:'Travel ♡'}})];
+ if(WHO)els.splice(-2,2);/* no placeholder stats or photo on other people's cards */
  els.forEach((e,i)=>e.z=i+1);
  return{v:1,canvas:{h:480,grid:true,snap:true,bg:{count:3,c1,c2,c3,angle:170,image:'',imageA:.8}},elements:els,
  sections:[{id:uid(),name:'Hello',kind:'text',body:"Hey, I'm "+MYNAME+" 👋",images:[]},
