@@ -22,7 +22,7 @@ import androidx.compose.ui.window.Dialog
 @Composable
 fun Profile(store: Store, onBack: () -> Unit, onCreate: () -> Unit, onCard: () -> Unit) {
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { u ->
-        if (u != null) { store.setPic(store.keep(u, "me")); Link.hello() }
+        if (u != null) { store.choosePic(store.keep(u, "me")); Link.hello() }
     }
     var renaming by remember { mutableStateOf(false) }
     var shown by remember { mutableStateOf<Post?>(null) }

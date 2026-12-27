@@ -332,7 +332,7 @@ class Store(private val ctx: Context) {
 
     /** The profile photo picked by the user; it wins over the one in the card editor. */
     var pic by mutableStateOf(p.getString("pic", "")!!); private set
-    fun setPic(path: String) {
+    fun choosePic(path: String) {
         if (path.isEmpty()) return
         pic = path; p.edit().putString("pic", path).apply()
         saveCard(card.copy(photo = path))
