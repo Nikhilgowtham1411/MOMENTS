@@ -123,7 +123,7 @@ class Store(private val ctx: Context) {
             o.keys().forEach { k -> val a = o.getJSONArray(k); chats[k] = List(a.length()) { a.getJSONObject(it).let { m -> val at = m.optLong("at", System.currentTimeMillis()); Msg(m.getBoolean("m"), m.getString("t"), at, m.optLong("id", at), m.optString("r"), m.optString("p"), m.optString("k")) } } }
         }
         loadExtras()
-        seedDemo()
+        removeDemoContent()
         purge()
     }
 
@@ -269,14 +269,19 @@ class Store(private val ctx: Context) {
         f.absolutePath
     }.getOrDefault("")
 
-    /** One clearly labelled AI demo account so that Home and Stories have something to show. */
-    private fun seedDemo() {
-        if (p.getBoolean("demo", false)) return
-        val name = "Maya · AI demo"
-        posts.add(Post(1, name, "Golden light ✨ (AI generated image)", fromAssets("post.jpg"), authorId = "demo"))
+    /** Remove the old sample post and stories from existing installs. */
+    private fun removeDemoContent() {
+        posts.filter { it.authorId == "demo" || it.author == "Maya · AI demo" }.forEach { post ->
+            posts.remove(post)
+            if (post.photo.isNotEmpty()) File(post.photo).delete()
+        }
+        stories.filter { it.authorId == "demo" || it.author == "Maya · AI demo" }.forEach { story ->
+            stories.remove(story)
+            if (story.photo.isNotEmpty()) File(story.photo).delete()
+            if (story.song.isNotEmpty()) File(story.song).delete()
+        }
         savePosts()
-        addStory(Story(2, "demo", name, fromAssets("story2.jpg")))
-        addStory(Story(3, "demo", name, fromAssets("story1.jpg"), fromAssets("tune.wav")))
+        saveStories()
         p.edit().putBoolean("demo", true).apply()
     }
 
