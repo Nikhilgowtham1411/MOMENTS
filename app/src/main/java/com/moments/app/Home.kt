@@ -46,7 +46,7 @@ fun Bell(store: Store, onClick: () -> Unit) {
 }
 
 @Composable
-fun Hub(store: Store, onMovie: () -> Unit, onActivity: () -> Unit, onEvents: () -> Unit, onRandom: () -> Unit) {
+fun Hub(store: Store, onMovie: () -> Unit, onActivity: () -> Unit, onEvents: () -> Unit) {
     var building by remember { mutableStateOf<String?>(null) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         TopBar("Moments") { Bell(store, onActivity) }
@@ -56,7 +56,7 @@ fun Hub(store: Store, onMovie: () -> Unit, onActivity: () -> Unit, onEvents: () 
             Tile("Events", "Online & offline", Icons.Default.Celebration, Color(0xFF7A3FB0), Color(0xFF34205E), Modifier.weight(1f).rotate(-2f), onEvents)
             Tile("Travel", "Coming soon", Icons.Default.Train, Color(0xFF2C7D86), Color(0xFF1B2E5C), Modifier.weight(1f).rotate(2f)) { building = "Travel" }
         }
-        Tile("Random", "Search people by interests", Icons.Default.PersonSearch, Color(0xFFB03F6E), Color(0xFF3A1D55), Modifier.fillMaxWidth(), onRandom)
+        Tile("＋", "Create an online conversation or event", Icons.Default.Add, Color(0xFFB03F6E), Color(0xFF3A1D55), Modifier.fillMaxWidth(), onEvents)
     }
     building?.let { title ->
         AlertDialog(onDismissRequest = { building = null }, containerColor = Sheet,
