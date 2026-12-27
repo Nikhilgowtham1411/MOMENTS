@@ -116,7 +116,13 @@ class Store(private val ctx: Context) {
     fun logout() { p.edit().putBoolean("in", false).apply(); loggedIn = false }
 
     fun saveCard(c: CardStyle) { card = c; p.edit().putString("card", c.json().toString()).apply() }
-    fun addMet() { met++; p.edit().putInt("met", met).apply() }
+    fun hasMet(name: String) = name in p.getStringSet("metWith", emptySet())!!
+    /** Counts each buddy only once. */
+    fun addMet(name: String) {
+        if (hasMet(name)) return
+        met++
+        p.edit().putInt("met", met).putStringSet("metWith", p.getStringSet("metWith", emptySet())!! + name).apply()
+    }
 
     fun savePosts() {
         val a = JSONArray()

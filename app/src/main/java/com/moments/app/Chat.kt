@@ -42,7 +42,7 @@ fun ChatThread(store: Store, name: String, onBack: () -> Unit, onPerson: () -> U
     val msgs = store.chats[name] ?: emptyList()
     var text by rememberSaveable { mutableStateOf("") }
     var menu by remember { mutableStateOf(false) }
-    var metDone by rememberSaveable { mutableStateOf(false) }
+    var metDone by remember(name) { mutableStateOf(store.hasMet(name)) }
     val list = rememberLazyListState()
     LaunchedEffect(msgs.size) {
         if (msgs.isNotEmpty()) list.animateScrollToItem(msgs.size - 1)
@@ -70,7 +70,7 @@ fun ChatThread(store: Store, name: String, onBack: () -> Unit, onPerson: () -> U
                 }
             }
         }
-        TextButton({ if (!metDone) { metDone = true; store.addMet() } }, Modifier.align(Alignment.CenterHorizontally)) {
+        TextButton({ if (!metDone) { metDone = true; store.addMet(name) } }, Modifier.align(Alignment.CenterHorizontally)) {
             Text(if (metDone) "Marked as met ✓" else "We met", color = Pop, fontWeight = FontWeight.Bold)
         }
         Row(Modifier.padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
