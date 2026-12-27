@@ -69,7 +69,8 @@ fun Hub(store: Store, onMovie: () -> Unit, onActivity: () -> Unit, onEvents: () 
 
 @Composable
 fun Feed(store: Store, onActivity: () -> Unit, onPerson: (String) -> Unit, onCreate: () -> Unit, onExplore: () -> Unit) {
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Box(Modifier.fillMaxSize()) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 88.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item { TopBar("✦ Moments") {
             IconButton(onExplore) { Icon(Glyphs.Explore, "Explore and search", tint = Color.White) }
             Bell(store, onActivity)
@@ -83,5 +84,11 @@ fun Feed(store: Store, onActivity: () -> Unit, onPerson: (String) -> Unit, onCre
         }
         if (store.posts.isEmpty()) item { Text("No posts yet. Share the first one. Posts from people near you appear when both phones have Nearby live.", color = Dim) }
         items(store.posts.filter { it.authorId !in store.blocked }, key = { "${it.authorId}:${it.id}" }) { PostCard(store, it, onPerson) }
+    }
+    // Always in reach, however far the feed is scrolled.
+    Box(Modifier.align(Alignment.BottomEnd).padding(18.dp).size(56.dp).clip(CircleShape)
+        .background(Brush.linearGradient(listOf(Color(0xFFFFC9A8), Color(0xFFFF6F91)))).clickable(onClick = onCreate), contentAlignment = Alignment.Center) {
+        Icon(Icons.Default.Add, "New post", Modifier.size(30.dp), tint = Ink)
+    }
     }
 }
