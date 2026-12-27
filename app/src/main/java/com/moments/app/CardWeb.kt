@@ -43,6 +43,7 @@ fun CardWeb(store: Store, who: Person?, onActivity: () -> Unit) {
     AndroidView(modifier = Modifier.fillMaxSize(), factory = { ctx ->
         val loader = WebViewAssetLoader.Builder().addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(ctx)).build()
         WebView(ctx).apply {
+            layoutParams = android.view.ViewGroup.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT)
             setBackgroundColor(android.graphics.Color.TRANSPARENT)
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
