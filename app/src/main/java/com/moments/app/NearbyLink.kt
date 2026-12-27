@@ -141,7 +141,7 @@ object Link {
                 send(id, helloMessage())
                 store.posts.filter { it.mine }.take(8).forEach { send(id, postMessage(it)) }
                 store.stories.filter { it.mine }.take(3).forEach { send(id, storyMessage(it)) }
-                store.events.filter { it.mine }.take(10).forEach { send(id, eventMessage(it)) }
+                store.events.filter { it.mine && it.open }.take(10).forEach { send(id, eventMessage(it)) }
             } else { ends.remove(endpoint); later((3000L..7000L).random()) { connect(endpoint) } }
         }
         override fun onDisconnected(endpoint: String) {
@@ -276,10 +276,10 @@ object Link {
         return msg("story").put("id", s.id).put("f", s.filter).put("ph", picture(s.photo, 1080, 75)).put("song", data)
     }
 
-    private fun eventMessage(e: Event) = msg("event").put("id", e.id).put("n", e.title).put("o", e.online).put("w", e.where).put("tm", e.time).put("h", e.host)
+    private fun eventMessage(e: Event) = msg("event").put("id", e.id).put("n", e.title).put("o", e.online).put("w", e.where).put("h", e.host).put("v", e.video)
 
     fun shareStory(s: Story) { if (online.isNotEmpty()) storyMessage(s).let { m -> online.keys.toList().forEach { send(it, m) } } }
-    fun shareEvent(e: Event) { online.keys.toList().forEach { send(it, eventMessage(e)) } }
+    fun shareEvent(e: Event) { if (e.open) online.keys.toList().forEach { send(it, eventMessage(e)) } }
 
     fun friend(id: String) {
         if (id in friendWaiting) {
@@ -351,7 +351,7 @@ object Link {
             }
             "event" -> {
                 val title = o.optString("n").take(60)
-                if (title.isNotBlank()) store.addEvent(Event(o.optString("id").take(20), title, o.optBoolean("o"), o.optString("w").take(200), o.optString("tm").take(40), person.name))
+                if (title.isNotBlank()) store.addEvent(Event(o.optString("id").take(20), title, o.optBoolean("o"), o.optString("w").take(200), person.name, video = o.optBoolean("v")))
             }
             "comment" -> {
                 val postId = o.optLong("id")

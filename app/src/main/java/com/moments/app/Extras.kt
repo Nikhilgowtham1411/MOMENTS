@@ -91,13 +91,13 @@ object Inbox {
     }
 
     fun eventLink(e: Event) = "moments://event?d=" + Base64.encodeToString(
-        JSONObject().put("id", e.id).put("n", e.title).put("w", e.where).put("tm", e.time).put("h", e.host).toString().toByteArray(),
+        JSONObject().put("id", e.id).put("n", e.title).put("w", e.where).put("h", e.host).put("on", e.online).put("v", e.video).put("p", e.open).toString().toByteArray(),
         Base64.URL_SAFE or Base64.NO_WRAP)
 
     fun parseEvent(text: String): Event? = runCatching {
         val data = Regex("moments://event\\?d=([A-Za-z0-9_=-]{1,2000})").find(text)!!.groupValues[1]
         val o = JSONObject(String(Base64.decode(data, Base64.URL_SAFE)))
-        Event(o.getString("id").take(20), o.getString("n").take(60), true, o.optString("w").take(200), o.optString("tm").take(40), o.optString("h").take(24))
+        Event(o.getString("id").take(20), o.getString("n").take(60), o.optBoolean("on", true), o.optString("w").take(200), o.optString("h").take(24), video = o.optBoolean("v"), open = o.optBoolean("p", true))
     }.getOrNull()
 }
 
@@ -126,65 +126,93 @@ fun SharedIn(store: Store, go: (String) -> Unit) {
             dismissButton = { TextButton(::close) { Text("Cancel", color = Dim) } })
     }
     Inbox.event?.let { e ->
-        AlertDialog(onDismissRequest = { Inbox.event = null }, containerColor = Sheet, title = { Text("Event invite") },
-            text = { Text("${e.title}\n${e.time}\nHosted by ${e.host}") },
+        AlertDialog(onDismissRequest = { Inbox.event = null }, containerColor = Sheet, title = { Text("Group invite") },
+            text = { Text("${e.title}\n${e.icon} ${e.kind}\nHosted by ${e.host}") },
             confirmButton = { TextButton({ store.addEvent(e); Inbox.event = null; go("events") }) { Text("Save", color = Pop) } },
             dismissButton = { TextButton({ Inbox.event = null }) { Text("Ignore", color = Dim) } })
     }
 }
+
+/** A call room nobody can guess. The free MiroTalk service opens it in the browser, with no account. */
+private fun newRoom(video: Boolean): String {
+    val abc = "abcdefghjkmnpqrstuvwxyz23456789"
+    val random = java.security.SecureRandom()
+    val code = String(CharArray(16) { abc[random.nextInt(abc.length)] })
+    return "https://p2p.mirotalk.com/join?room=Moments-$code&audio=1&video=${if (video) 1 else 0}&screen=0&notify=0"
+}
+
+private fun join(ctx: Context, e: Event, name: String) =
+    open(ctx, if (e.where.startsWith("https://p2p.mirotalk.com/")) e.where + "&name=" + Uri.encode(name.ifBlank { "Guest" }) else e.where)
+
+private fun invite(ctx: Context, e: Event) = sharePlan(ctx,
+    "${e.icon} Join \"${e.title}\" (${e.kind}) on Moments\n${e.where}\n\nTo save it in Moments, copy this message and use Events > Paste a link:\n${Inbox.eventLink(e)}")
 
 @Composable
 fun Events(store: Store, onBack: () -> Unit) {
     val ctx = LocalContext.current
     var creating by remember { mutableStateOf(false) }
     var pasting by remember { mutableStateOf(false) }
+    var made by remember { mutableStateOf<Event?>(null) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        TopBar("Events", onBack) { IconButton({ creating = true }) { Icon(Icons.Default.Add, "New event", tint = Pop) } }
-        TextButton({ pasting = true }) { Text("Paste an event link", color = Pop) }
-        if (store.events.isEmpty()) Text("No events yet. Tap + to create one.", color = Dim)
+        TopBar("Events", onBack) { IconButton({ creating = true }) { Icon(Icons.Default.Add, "New group", tint = Pop) } }
+        TextButton({ pasting = true }) { Text("Paste a link", color = Pop) }
+        if (store.events.isEmpty()) Text("No groups yet. Tap + to create one.", color = Dim)
         store.events.forEach { e ->
             Column(Modifier.fillMaxWidth().glass(22).padding(16.dp)) {
-                Text(if (e.online) "🌐 Online" else "📍 Offline", color = Pop, fontSize = 12.sp)
+                Text("${e.icon} ${e.kind} • ${if (e.open) "Public" else "Private"}", color = Pop, fontSize = 12.sp)
                 Text(e.title, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                Text("${e.time} • ${if (e.mine) "You" else e.host}", color = Dim, fontSize = 13.sp)
-                if (e.where.isNotEmpty()) Text(e.where, color = Color.White, fontSize = 13.sp)
+                Text(if (e.mine) "You" else e.host, color = Dim, fontSize = 13.sp)
+                if (!e.online && e.where.isNotEmpty()) Text(e.where, color = Color.White, fontSize = 13.sp)
                 Row {
-                    if (e.online && e.where.startsWith("https://")) TextButton({ open(ctx, e.where) }) { Text("Join", color = Pop) }
-                    if (e.online) TextButton({ sharePlan(ctx, "Join \"${e.title}\" (${e.time}) on Moments.\n${e.where}\n\nCopy this whole message and use Events > Paste an event link:\n${Inbox.eventLink(e)}") }) { Text("Send link", color = Pop) }
+                    if (e.online && e.where.startsWith("https://")) TextButton({ join(ctx, e, store.card.name) }) { Text("Join", color = Pop) }
+                    if (e.open || e.mine) TextButton({ invite(ctx, e) }) { Text("Send link", color = Pop) }
                     Spacer(Modifier.weight(1f))
                     TextButton({ store.removeEvent(e) }) { Text("Remove", color = Dim) }
                 }
             }
         }
-        Text("Offline events: meet only in public places and tell a friend where you are going.", color = Dim, fontSize = 12.sp)
+        Text("Anyone who has a call link can join, so send private ones only to people you trust. Meet ups: choose public places and tell a friend where you are going.", color = Dim, fontSize = 12.sp)
     }
     if (creating) {
-        var online by remember { mutableStateOf(true) }
+        var type by remember { mutableStateOf(0) }
+        var private by remember { mutableStateOf(false) }
         var title by remember { mutableStateOf("") }
-        var where by remember { mutableStateOf("") }
-        var time by remember { mutableStateOf("") }
-        AlertDialog(onDismissRequest = { creating = false }, containerColor = Sheet, title = { Text("New event") },
+        var place by remember { mutableStateOf("") }
+        AlertDialog(onDismissRequest = { creating = false }, containerColor = Sheet, title = { Text("New group") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    Choices(listOf("Online", "Offline"), if (online) 0 else 1) { online = it == 0 }
-                    Field(title, "Event name") { title = it.take(60) }
-                    Field(where, if (online) "Meeting link (https://…)" else "Public place") { where = it.take(200) }
-                    Field(time, "Date and time") { time = it.take(40) }
+                    Field(title, "Group name") { title = it.take(60) }
+                    Choices(listOf("Voice", "Video", "Meet up"), type) { type = it }
+                    Choices(listOf("Public", "Private"), if (private) 1 else 0) { private = it == 1 }
+                    if (type == 2) Field(place, "Public place") { place = it.take(200) }
+                    Text(if (private) "Only people you send the link to." else "People near you can also see it.", color = Dim, fontSize = 12.sp)
                 }
             },
             confirmButton = {
                 TextButton({
-                    if (title.isNotBlank() && time.isNotBlank()) {
-                        val e = Event("${store.uid}${System.currentTimeMillis() % 100_000_000}", title.trim(), online, where.trim(), time.trim(), store.card.name, true)
-                        store.addEvent(e); Link.shareEvent(e); creating = false
+                    if (title.isNotBlank()) {
+                        val e = Event("${store.uid}${System.currentTimeMillis() % 100_000_000}", title.trim(), type != 2,
+                            if (type == 2) place.trim() else newRoom(type == 1), store.card.name, true, type == 1, !private)
+                        store.addEvent(e); Link.shareEvent(e); creating = false; made = e
                     }
                 }) { Text("Create", color = Pop) }
             },
             dismissButton = { TextButton({ creating = false }) { Text("Cancel", color = Dim) } })
     }
+    made?.let { e ->
+        AlertDialog(onDismissRequest = { made = null }, containerColor = Sheet, title = { Text("Group ready ✦") },
+            text = { Text("${e.title}\n${e.icon} ${e.kind}" + if (e.online) "\n\n${e.where}" else "") },
+            confirmButton = { TextButton({ invite(ctx, e) }) { Text("Send link", color = Pop) } },
+            dismissButton = {
+                Row {
+                    if (e.online) TextButton({ join(ctx, e, store.card.name) }) { Text("Join now", color = Pop) }
+                    TextButton({ made = null }) { Text("Done", color = Dim) }
+                }
+            })
+    }
     if (pasting) {
         var raw by remember { mutableStateOf("") }
-        AlertDialog(onDismissRequest = { pasting = false }, containerColor = Sheet, title = { Text("Paste event link") },
+        AlertDialog(onDismissRequest = { pasting = false }, containerColor = Sheet, title = { Text("Paste a group link") },
             text = { OutlinedTextField(raw, { raw = it.take(3000) }, Modifier.fillMaxWidth(), maxLines = 5) },
             confirmButton = { TextButton({ Inbox.parseEvent(raw)?.let { store.addEvent(it); pasting = false } }) { Text("Add", color = Pop) } })
     }

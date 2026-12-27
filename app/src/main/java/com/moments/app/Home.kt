@@ -54,10 +54,10 @@ fun Hub(store: Store, onMovie: () -> Unit, onActivity: () -> Unit, onEvents: () 
         Text("What's the plan today?", color = Pop, fontSize = 18.sp)
         Tile("Movie", "Find company for today's show", Icons.Default.Movie, Color(0xFFD9704A), Color(0xFF8E2C63), Modifier.fillMaxWidth(), onMovie)
         Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            Tile("Events", "Online & offline", Icons.Default.Celebration, Color(0xFF7A3FB0), Color(0xFF34205E), Modifier.weight(1f).rotate(-2f), onEvents)
+            Tile("Events", "Voice, video & meet up", Icons.Default.Celebration, Color(0xFF7A3FB0), Color(0xFF34205E), Modifier.weight(1f).rotate(-2f), onEvents)
             Tile("Travel", "Coming soon", Icons.Default.Train, Color(0xFF2C7D86), Color(0xFF1B2E5C), Modifier.weight(1f).rotate(2f)) { building = "Travel" }
         }
-        Tile("＋", "Create an online conversation or event", Icons.Default.Add, Color(0xFFB03F6E), Color(0xFF3A1D55), Modifier.fillMaxWidth(), onEvents)
+        Tile("＋", "Start a group call or meet up", Icons.Default.Add, Color(0xFFB03F6E), Color(0xFF3A1D55), Modifier.fillMaxWidth(), onEvents)
     }
     building?.let { title ->
         AlertDialog(onDismissRequest = { building = null }, containerColor = Sheet,

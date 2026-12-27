@@ -59,7 +59,7 @@ fun Explore(store: Store, onBack: () -> Unit, onPerson: (String) -> Unit, onChat
         }
         LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(5.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
             items(people) { p -> PersonRow(p.name, (if (p.id in Link.online) "🟢 " else "") + p.interests.joinToString(" • "), p.card) { picked = p } }
-            items(events) { Text("${if (it.online) "🌐" else "📍"} ${it.title} • ${it.time}", Modifier.fillMaxWidth().glass(16).padding(14.dp), color = Color.White) }
+            items(events) { Text("${it.icon} ${it.title} • ${it.kind}", Modifier.fillMaxWidth().glass(16).padding(14.dp), color = Color.White) }
             if (posts.isEmpty() && people.isEmpty() && events.isEmpty()) item { Text(if (onlySaved) "Nothing saved yet." else "Nothing found.", Modifier.padding(16.dp), color = Dim) }
             // Rows of three: every other row has one large tile beside two small ones.
             val groups = posts.chunked(3)

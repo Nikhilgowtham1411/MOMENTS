@@ -61,8 +61,11 @@ data class Post(val id: Long, val author: String, val text: String, val photo: S
 data class Msg(val mine: Boolean, val text: String, val at: Long = System.currentTimeMillis(), val id: Long = at, val react: String = "", val photo: String = "", val link: String = "")
 data class Story(val id: Long, val authorId: String, val author: String, val photo: String, val song: String = "", val mine: Boolean = false, val filter: Int = 0)
 data class Comment(val name: String, val text: String)
-/** [where] is a meeting link for online events and a place for offline ones. */
-data class Event(val id: String, val title: String, val online: Boolean, val where: String, val time: String, val host: String, val mine: Boolean = false)
+/** A group. Online ones are calls whose [where] is a link the app makes itself; offline ones keep a place there. */
+data class Event(val id: String, val title: String, val online: Boolean, val where: String, val host: String, val mine: Boolean = false, val video: Boolean = false, val open: Boolean = true) {
+    val kind get() = if (!online) "Meet up" else if (video) "Video call" else "Voice call"
+    val icon get() = if (!online) "📍" else if (video) "🎥" else "🎙"
+}
 /** A show someone is open for. [who]: 0 anyone, 1 women, 2 men may invite. */
 data class Plan(val movie: String, val theatre: String, val time: String, val who: Int)
 /** A real person met over Nearby. [openCard] is false for people who only accept stranger messages. */
@@ -229,7 +232,7 @@ class Store(private val ctx: Context) {
         }
         runCatching {
             val a = JSONArray(p.getString("events", "[]"))
-            for (i in 0 until a.length()) a.getJSONObject(i).let { events.add(Event(it.getString("id"), it.getString("n"), it.optBoolean("o"), it.optString("w"), it.optString("tm"), it.optString("h"), it.optBoolean("m"))) }
+            for (i in 0 until a.length()) a.getJSONObject(i).let { events.add(Event(it.getString("id"), it.getString("n"), it.optBoolean("o"), it.optString("w"), it.optString("h"), it.optBoolean("m"), it.optBoolean("v"), it.optBoolean("p", true))) }
         }
         // Stories last one day.
         stories.filter { it.authorId != "demo" && !it.authorId.startsWith("sample") && it.id < System.currentTimeMillis() - 86_400_000L }.forEach { removeStory(it) }
@@ -276,7 +279,7 @@ class Store(private val ctx: Context) {
     fun removeEvent(e: Event) { events.remove(e); saveEvents() }
     private fun saveEvents() {
         val a = JSONArray()
-        events.forEach { a.put(JSONObject().put("id", it.id).put("n", it.title).put("o", it.online).put("w", it.where).put("tm", it.time).put("h", it.host).put("m", it.mine)) }
+        events.forEach { a.put(JSONObject().put("id", it.id).put("n", it.title).put("o", it.online).put("w", it.where).put("h", it.host).put("m", it.mine).put("v", it.video).put("p", it.open)) }
         p.edit().putString("events", a.toString()).apply()
     }
 
