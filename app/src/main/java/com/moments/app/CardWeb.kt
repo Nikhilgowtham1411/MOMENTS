@@ -16,6 +16,14 @@ import androidx.webkit.WebViewAssetLoader
 
 private fun hex(c: Long) = "#%06X".format(c and 0xFFFFFF)
 
+/** Small copies of the photos in [posts], for the grid on the ID card. */
+private fun thumbs(posts: List<Post>): String = org.json.JSONArray(posts.flatMap { it.photo.split("|") }.filter { it.isNotEmpty() }.take(30).mapNotNull { path ->
+    val bitmap = loadBitmap(path, 360) ?: return@mapNotNull null
+    val out = java.io.ByteArrayOutputStream()
+    bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 78, out)
+    "data:image/jpeg;base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+}).toString()
+
 /** The card editor (assets/card.html). With [who] set it shows another person's card, read only. */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -49,15 +57,6 @@ fun CardWeb(store: Store, who: Person?, onActivity: () -> Unit) {
             settings.domStorageEnabled = true
             settings.setSupportZoom(false)
             webViewClient = object : WebViewClient() {
-                override fun onPageFinished(view: WebView, url: String) {
-                    if (who != null || store.pic.isEmpty()) return
-                    val data = runCatching {
-                        val out = java.io.ByteArrayOutputStream()
-                        loadBitmap(store.pic, 600)!!.compress(android.graphics.Bitmap.CompressFormat.JPEG, 82, out)
-                        Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
-                    }.getOrNull() ?: return
-                    view.evaluateJavascript("window.__moments && window.__moments.setAvatar('data:image/jpeg;base64,$data')", null)
-                }
                 override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest) = loader.shouldInterceptRequest(request.url)
                 // The bridge below must only ever see the bundled page.
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true
@@ -70,6 +69,7 @@ fun CardWeb(store: Store, who: Person?, onActivity: () -> Unit) {
                 }
             }
             if (who != null) addJavascriptInterface(object {
+                @JavascriptInterface fun posts(): String = thumbs(store.posts.toList().filter { it.authorId == who.id })
                 @JavascriptInterface fun photo(): String = runCatching {
                     "data:image/jpeg;base64," + Base64.encodeToString(java.io.File(who.card.photo).readBytes(), Base64.NO_WRAP)
                 }.getOrDefault("")
@@ -83,6 +83,10 @@ fun CardWeb(store: Store, who: Person?, onActivity: () -> Unit) {
                             store.syncCard(colors, bytes)
                         }
                     }
+                }
+                @JavascriptInterface fun posts(): String = thumbs(store.posts.toList().filter { it.mine })
+                @JavascriptInterface fun rename(name: String) {
+                    post { val n = name.trim().take(24); if (n.isNotEmpty() && n != store.card.name) { store.saveCard(store.card.copy(name = n)); Link.hello() } }
                 }
                 @JavascriptInterface fun activity() { post { onActivity() } }
                 @JavascriptInterface fun editing(on: Boolean) { post { editing = on } }

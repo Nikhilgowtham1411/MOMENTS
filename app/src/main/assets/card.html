@@ -281,7 +281,8 @@ function loadSaved(){try{const s=localStorage.getItem(KEY);if(!s)return null;con
 function save(){try{persist();updateDirty();toast('Card saved ✓')}catch(e){toast("Couldn't save — storage is full or blocked")}}
 function updateDirty(){app.classList.toggle('dirty',snapshot()!==savedSnap)}
 function commit(){const s=snapshot();if(s!==hist[hi]){hist=hist.slice(0,hi+1);hist.push(s);if(hist.length>120)hist.shift();hi=hist.length-1}persist();updateDirty();renderFloat()}
-function persist(){if(WHO)return;try{const s=snapshot();localStorage.setItem(KEY,JSON.stringify({v:1,...JSON.parse(s)}));savedSnap=s;syncNative()}catch(e){toast("Couldn't save — storage is full")}}
+function persist(){if(WHO)return;try{const s=snapshot();syncName();localStorage.setItem(KEY,JSON.stringify({v:1,...JSON.parse(s)}));savedSnap=s;syncNative()}catch(e){toast("Couldn't save — storage is full")}}
+function syncName(){const n=state.elements.find(e=>e.type==='text'&&e.style.size>=30);if(NATIVE&&!WHO&&NATIVE.rename&&n)NATIVE.rename(String(n.content.text))}
 function syncNative(){if(!NATIVE||WHO)return;const b=state.canvas.bg,p=state.elements.find(e=>e.type==='image'&&e.content.frame==='circle'),src=p?p.content.src:'';NATIVE.sync(b.c1,b.c2,b.c3,src.startsWith('data:image/jpeg')?src:'')}
 function restore(s){const o=JSON.parse(s);state.canvas=o.canvas;state.elements=o.elements;state.sections=o.sections;sel=sel.filter(id=>byId(id));layout();applyCanvas();renderAll();buildOverlay();updateOverlay();renderSections();renderFloat();if(panel)renderSheet()}
 function undo(){if(hi>0){hi--;restore(hist[hi]);updateDirty()}}
@@ -437,7 +438,7 @@ function setProp(path,val){const [root,...rest]=path.split('.');
   if(root==='c'||(isScaled(e)&&path==='s.font'))updateContent(e);else{applyStyle(e);updateGeom(e)}});updateOverlay()}
 /* ---------- sections ---------- */
 function secHTML(s){let b;
- if(s.kind==='photos')b=`<div class="secphotos">${(s.images||[]).map(u=>`<div data-bg="${esc(u)}"></div>`).join('')||'<p class="mut">No photos yet.</p>'}</div>`;
+ if(s.kind==='photos')b=`<div class="secphotos">${[...myPosts(),...(s.images||[])].map(u=>`<div data-bg="${esc(u)}"></div>`).join('')||'<p class="mut">No photos yet.</p>'}</div>`;
  else if(s.kind==='tags')b=`<div class="tags">${s.body.split(/[,\n]/).map(t=>t.trim()).filter(Boolean).map(t=>`<span>${esc(t)}</span>`).join('')}</div>`;
  else if(s.kind==='stats')b=`<div class="secstats">${s.body.split('\n').map(l=>l.split('|')).filter(a=>a[0].trim()).map(a=>`<div><b>${esc(a[0].trim())}</b><span>${esc((a[1]||'').trim())}</span></div>`).join('')}</div>`;
  else b=`<p>${esc(s.body).replace(/\n/g,'<br>')||'<span class="mut">Nothing here yet.</span>'}</p>`;
@@ -449,6 +450,7 @@ function renderSections(){const S=state.sections;if(activeSec>=S.length)activeSe
 $('#pills').addEventListener('click',e=>{const p=e.target.closest('[data-sec]');if(p){activeSec=+p.dataset.sec;renderSections();return}if(e.target.closest('[data-secadd]')){addSection('Custom');openPanel('sections')}});
 $('#secBody').addEventListener('click',e=>{if(e.target.closest('[data-secedit]'))openPanel('sections')});
 $('#fixedBox').addEventListener('click',e=>{const b=e.target.closest('[data-ft]');if(b){fixedTab=+b.dataset.ft;renderSections()}});
+function myPosts(){try{const src=WHO?window.MomentsPeer:window.MomentsNative;return src&&src.posts?JSON.parse(src.posts()):[]}catch(e){return[]}}
 function addSection(name){const k={Hello:'text',About:'text',Stats:'stats',Photos:'photos',Interests:'tags',Memories:'text',Custom:'text'}[name]||'text';
  const body={Stats:'275K | Followers\n2,963 | Posts\n581 | Following',Interests:'Travel, Photography, Tech, Lifestyle'}[name]||'';state.sections.push({id:uid(),name:name==='Custom'?'New section':name,kind:k,body,images:[]});activeSec=state.sections.length-1;renderSections();commit()}
 /* ---------- header / bottom ---------- */
@@ -565,12 +567,13 @@ sheet.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(!b)
 /* ---------- boot ---------- */
 function init(){const o=WHO?null:loadSaved();state=o?{canvas:o.canvas,elements:o.elements,sections:o.sections||defaultState().sections}:defaultState();
  savedSnap=o?snapshot():'';hist=[snapshot()];hi=0;layout();applyCanvas();renderAll();renderHeader();renderBottom();renderSections();renderFloat();buildOverlay();updateDirty();
+ const ph=state.sections.findIndex(x=>x.kind==='photos');if(ph>=0&&myPosts().length){activeSec=ph;renderSections()}
  setMode('view');syncNative();
  if(window.ResizeObserver)new ResizeObserver(()=>{layout();updateOverlay()}).observe(scroll);window.addEventListener('resize',()=>{layout();updateOverlay()});
  if(document.fonts&&document.fonts.ready)document.fonts.ready.then(()=>{renderAll()});
  }
 init();
-window.__moments={setAvatar(u){const e=state.elements.find(x=>x.type==='image'&&x.content.frame==='circle');if(!e)return;e.content.src=u;renderAll();commit();syncNative()},back(){if(mode==='view')return false;if(panel){openPanel(null)}else{save();setMode('view')}return true},get state(){return state},addEl,select,setMode,undo,redo,save,snapshot};
+window.__moments={back(){if(mode==='view')return false;if(panel){openPanel(null)}else{save();setMode('view')}return true},get state(){return state},addEl,select,setMode,undo,redo,save,snapshot};
 })();
 
 </script></body></html>

@@ -180,7 +180,6 @@ class Store(private val ctx: Context) {
             if (!f.exists()) f.writeBytes(photo)
             c = c.copy(photo = f.absolutePath)
         } else c = c.copy(photo = "")
-        if (pic.isNotEmpty()) c = c.copy(photo = pic)
         saveCard(c)
     }
 
@@ -328,14 +327,6 @@ class Store(private val ctx: Context) {
         p.edit().putBoolean("samples", false).apply()
         posts.removeAll { it.authorId == "sample" }
         stories.removeAll { it.authorId.startsWith("sample") }
-    }
-
-    /** The profile photo picked by the user; it wins over the one in the card editor. */
-    var pic by mutableStateOf(p.getString("pic", "")!!); private set
-    fun choosePic(path: String) {
-        if (path.isEmpty()) return
-        pic = path; p.edit().putString("pic", path).apply()
-        saveCard(card.copy(photo = path))
     }
 
     fun nameOf(id: String) = peers[id]?.name ?: "Someone"

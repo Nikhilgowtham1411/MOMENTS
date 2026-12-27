@@ -2,8 +2,6 @@ package com.moments.app
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -15,7 +13,15 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.sign
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -46,6 +52,60 @@ private fun PostFace(store: Store, post: Post) {
     Box(Modifier.size(46.dp).border(2.dp, Color(0xFFFF6F91), CircleShape).padding(4.dp).clip(CircleShape)) {
         if (card != null) Avatar(card.copy(ring = false, shape = 0), 38)
         else rememberPhoto(post.photo.substringBefore('|'))?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+    }
+}
+
+/** A pile of photos: swipe the front one away and it goes to the back while the next comes forward. */
+@Composable
+private fun Deck(photos: List<String>, onFull: (String) -> Unit) {
+    val count = photos.size
+    var index by remember(photos) { mutableStateOf(0) }
+    val offset = remember(photos) { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    // The frame takes the shape of the first photo; the others are shown whole inside it.
+    val first = rememberPhoto(photos[0])
+    val ratio = first?.let { (it.width.toFloat() / it.height).coerceIn(0.66f, 1.5f) } ?: 0.8f
+    val swipe = if (count < 2) Modifier else Modifier.pointerInput(photos) {
+        fun release() {
+            scope.launch {
+                if (abs(offset.value) > size.width / 5) {
+                    offset.animateTo(sign(offset.value) * size.width * 1.15f, tween(170))
+                    index = (index + 1) % count
+                    offset.snapTo(0f)
+                } else offset.animateTo(0f, spring(dampingRatio = 0.7f))
+            }
+        }
+        detectHorizontalDragGestures(onDragEnd = { release() }, onDragCancel = { release() }) { change, amount ->
+            change.consume()
+            scope.launch { offset.snapTo(offset.value + amount) }
+        }
+    }
+    Box(Modifier.fillMaxWidth().aspectRatio(ratio).padding(if (count > 1) 10.dp else 0.dp).then(swipe)) {
+        for (depth in minOf(count, 3) - 1 downTo 0) {
+            val n = (index + depth) % count
+            key(n) {
+                Box(Modifier.fillMaxSize().graphicsLayer {
+                    if (depth == 0) {
+                        translationX = offset.value
+                        rotationZ = offset.value / 55f
+                    } else {
+                        val d = depth - (abs(offset.value) / size.width).coerceIn(0f, 1f)
+                        rotationZ = d * if (depth % 2 == 1) -4f else 4f
+                        scaleX = 1f - d * 0.02f
+                        scaleY = scaleX
+                    }
+                }.clip(RoundedCornerShape(26.dp)).background(Color(0xFF2C1433)).clickable { onFull(photos[n]) }) {
+                    rememberPhoto(photos[n])?.let {
+                        Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alpha = 0.3f)
+                        Image(it, "Photo", Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                    }
+                }
+            }
+        }
+        if (count > 1) Text("▣ ${index + 1}/$count", Modifier.align(Alignment.TopEnd).padding(12.dp).background(Color(0x99120717), RoundedCornerShape(12.dp)).padding(horizontal = 10.dp, vertical = 5.dp), color = Color.White, fontSize = 12.sp)
+        Box(Modifier.align(Alignment.BottomEnd).padding(12.dp).size(36.dp).background(Color(0x99120717), CircleShape).clickable { onFull(photos[index % count]) }, contentAlignment = Alignment.Center) {
+            Icon(Glyphs.Full, "Full view", Modifier.size(20.dp), tint = Color.White)
+        }
     }
 }
 
@@ -86,20 +146,7 @@ fun PostCard(store: Store, post: Post, onPerson: (String) -> Unit) {
             }
         }
         if (post.link.isNotEmpty()) LinkCard(post.link)
-        if (photos.isNotEmpty()) {
-            val pager = rememberPagerState { photos.size }
-            Box(Modifier.fillMaxWidth().aspectRatio(0.86f)) {
-                // A second sheet peeking out from behind gives the stacked-photo look.
-                if (photos.size > 1) Box(Modifier.fillMaxSize().padding(10.dp).rotate(-4f).clip(RoundedCornerShape(26.dp)).background(Color(0x40FFFFFF)))
-                HorizontalPager(pager, Modifier.fillMaxSize().padding(if (photos.size > 1) 8.dp else 0.dp).rotate(if (photos.size > 1) 1.2f else 0f).clip(RoundedCornerShape(26.dp))) { n ->
-                    rememberPhoto(photos[n])?.let { Image(it, "Photo", Modifier.fillMaxSize().clickable { full = photos[n] }, contentScale = ContentScale.Crop) }
-                }
-                if (photos.size > 1) Text("▣ ${pager.currentPage + 1}/${photos.size}", Modifier.align(Alignment.TopEnd).padding(18.dp).background(Color(0x99120717), RoundedCornerShape(12.dp)).padding(horizontal = 10.dp, vertical = 5.dp), color = Color.White, fontSize = 12.sp)
-                Box(Modifier.align(Alignment.BottomEnd).padding(18.dp).size(36.dp).background(Color(0x99120717), CircleShape).clickable { full = photos[pager.currentPage] }, contentAlignment = Alignment.Center) {
-                    Icon(Glyphs.Full, "Full view", Modifier.size(20.dp), tint = Color.White)
-                }
-            }
-        }
+        if (photos.isNotEmpty()) Deck(photos) { full = it }
         if (post.text.isNotEmpty()) Text(post.text, color = Color.White)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Pill(if (post.liked) Icons.Default.Favorite else Icons.Default.FavoriteBorder, "${post.likes}", post.liked, Modifier.weight(1f), ::like)

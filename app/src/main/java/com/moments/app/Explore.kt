@@ -2,50 +2,86 @@ package com.moments.app
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 
-/** One search box over the people, posts and events this phone knows about. */
-@OptIn(ExperimentalLayoutApi::class)
+/** A mosaic of posts with one search box over the people, posts and events this phone knows about. */
 @Composable
 fun Explore(store: Store, onBack: () -> Unit, onPerson: (String) -> Unit, onChat: (String) -> Unit) {
     var q by rememberSaveable { mutableStateOf("") }
+    var onlySaved by rememberSaveable { mutableStateOf(false) }
     var picked by remember { mutableStateOf<Person?>(null) }
+    var shown by remember { mutableStateOf<String?>(null) }
     val word = q.trim()
     fun has(s: String) = s.contains(word, true)
-    val people = store.peers.values.filter { it.id !in store.blocked && (word.isEmpty() || has(it.name) || it.interests.any(::has)) }
-        .sortedByDescending { it.id in Link.online }
-    val posts = store.posts.filter { it.authorId !in store.blocked && (word.isEmpty() || has(it.text) || has(if (it.mine) store.card.name else it.author)) }.take(15)
-    val events = store.events.filter { word.isEmpty() || has(it.title) || has(it.host) }
+    val posts = store.posts.filter {
+        it.authorId !in store.blocked && (!onlySaved || store.key(it) in store.saved) &&
+            (word.isEmpty() || has(it.text) || has(if (it.mine) store.card.name else it.author))
+    }
+    val people = if (word.isEmpty()) emptyList() else store.peers.values.filter { it.id !in store.blocked && (has(it.name) || it.interests.any(::has)) }
+    val events = if (word.isEmpty()) emptyList() else store.events.filter { has(it.title) || has(it.host) }
 
     @Composable
-    fun Head(text: String) = Text(text, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+    fun Tile(post: Post, modifier: Modifier, big: Boolean) {
+        val shape = RoundedCornerShape(topStart = if (big) 34.dp else 20.dp, topEnd = 8.dp, bottomEnd = if (big) 34.dp else 20.dp, bottomStart = 8.dp)
+        Box(modifier.clip(shape).background(Panel).clickable { shown = store.key(post) }, contentAlignment = Alignment.Center) {
+            val img = rememberPhoto(post.photo.substringBefore('|'))
+            if (img != null) Image(img, "Post", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            else Text(if (post.link.isNotEmpty()) "▶ ${post.text}" else post.text, Modifier.padding(10.dp), color = Color.White, fontSize = 12.sp, maxLines = 6)
+            val extra = post.photo.split("|").size
+            if (extra > 1) Text("▣ $extra", Modifier.align(Alignment.TopEnd).padding(8.dp).background(Color(0x99120717), RoundedCornerShape(8.dp)).padding(horizontal = 6.dp), color = Color.White, fontSize = 11.sp)
+            if (post.likes > 0) Text("♥ ${post.likes}", Modifier.align(Alignment.BottomStart).padding(8.dp), color = Color.White, fontSize = 12.sp)
+        }
+    }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        TopBar("Explore", onBack)
-        Field(q, "Search name, interest, post or event") { q = it.take(40) }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            (allInterests + store.interestsExtra).forEach { i ->
-                FilterChip(word == i, { q = if (word == i) "" else i }, { Text(i) },
-                    colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Pop, selectedLabelColor = Ink))
+    Column(Modifier.fillMaxSize().padding(horizontal = 8.dp)) {
+        Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
+            TextField(q, { q = it.take(40) }, Modifier.weight(1f).height(52.dp), placeholder = { Text("Search moments, people…", color = Dim) }, singleLine = true,
+                leadingIcon = { Icon(Glyphs.Explore, null, Modifier.size(20.dp), tint = Pop) }, shape = RoundedCornerShape(26.dp),
+                colors = TextFieldDefaults.colors(focusedContainerColor = Panel, unfocusedContainerColor = Panel, focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))
+            IconButton({ onlySaved = !onlySaved }) { Icon(Glyphs.Keep, "Saved posts", tint = if (onlySaved) Pop else Color.White) }
+        }
+        LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(5.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
+            items(people) { p -> PersonRow(p.name, (if (p.id in Link.online) "🟢 " else "") + p.interests.joinToString(" • "), p.card) { picked = p } }
+            items(events) { Text("${if (it.online) "🌐" else "📍"} ${it.title} • ${it.time}", Modifier.fillMaxWidth().glass(16).padding(14.dp), color = Color.White) }
+            if (posts.isEmpty() && people.isEmpty() && events.isEmpty()) item { Text(if (onlySaved) "Nothing saved yet." else "Nothing found.", Modifier.padding(16.dp), color = Dim) }
+            // Rows of three: every other row has one large tile beside two small ones.
+            val groups = posts.chunked(3)
+            items(groups.size) { g ->
+                val row = groups[g]
+                if (g % 2 == 0 && row.size == 3) Row(Modifier.height(250.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    val bigFirst = g % 4 == 0
+                    if (bigFirst) Tile(row[0], Modifier.weight(2f).fillMaxHeight(), true)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Tile(row[1], Modifier.weight(1f).fillMaxWidth(), false)
+                        Tile(row[2], Modifier.weight(1f).fillMaxWidth(), false)
+                    }
+                    if (!bigFirst) Tile(row[0], Modifier.weight(2f).fillMaxHeight(), true)
+                } else Row(Modifier.height(170.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    row.forEach { Tile(it, Modifier.weight(1f).fillMaxHeight(), false) }
+                    repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                }
             }
         }
-        Head("People")
-        if (people.isEmpty()) Text("No one found. People appear here after your phones meet in Orbit.", color = Dim)
-        people.forEach { p -> PersonRow(p.name, (if (p.id in Link.online) "🟢 " else "") + p.interests.joinToString(" • "), p.card) { picked = p } }
-        if (events.isNotEmpty()) {
-            Head("Events")
-            events.forEach { Text("${if (it.online) "🌐" else "📍"} ${it.title} • ${it.time}", Modifier.fillMaxWidth().glass(16).padding(14.dp), color = Color.White) }
-        }
-        Head("Posts")
-        if (posts.isEmpty()) Text("No posts found.", color = Dim)
-        posts.forEach { PostCard(store, it, onPerson) }
+    }
+    store.posts.firstOrNull { store.key(it) == shown }?.let { post ->
+        Dialog({ shown = null }) { Box(Modifier.clip(RoundedCornerShape(30.dp)).background(Sheet).verticalScroll(rememberScrollState())) { PostCard(store, post) { shown = null; onPerson(it) } } }
     }
     picked?.let { PersonDialog(store, it, onPerson, onChat) { picked = null } }
 }

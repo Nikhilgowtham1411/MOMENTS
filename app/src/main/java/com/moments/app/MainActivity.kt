@@ -94,9 +94,8 @@ private fun App(store: Store) {
                     }, label = "route") { r ->
                         holder.SaveableStateProvider(r) {
                             when {
-                                r == "home" -> Feed(store, { go("activity") }, ::person, { go("profile") }, { go("create") }) { go("explore") }
+                                r == "home" -> Feed(store, { go("activity") }, ::person, { go("create") }) { go("explore") }
                                 r == "create" -> Create(store, ::back) { tab("home") }
-                                r == "profile" -> Profile(store, ::back, { go("create") }) { tab("me") }
                                 r == "chats" -> Chats(store, { go("activity") }) { go("chat:$it") }
                                 r == "nearby" -> Nearby(store, { go("activity") }, ::person) { go("chat:$it") }
                                 r == "moments" -> Hub(store, { go("movie") }, { go("activity") }, { go("events") })

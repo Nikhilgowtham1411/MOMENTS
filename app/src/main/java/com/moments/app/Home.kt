@@ -68,12 +68,11 @@ fun Hub(store: Store, onMovie: () -> Unit, onActivity: () -> Unit, onEvents: () 
 }
 
 @Composable
-fun Feed(store: Store, onActivity: () -> Unit, onPerson: (String) -> Unit, onProfile: () -> Unit, onCreate: () -> Unit, onExplore: () -> Unit) {
+fun Feed(store: Store, onActivity: () -> Unit, onPerson: (String) -> Unit, onCreate: () -> Unit, onExplore: () -> Unit) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item { TopBar("✦ Moments") {
             IconButton(onExplore) { Icon(Glyphs.Explore, "Explore and search", tint = Color.White) }
             Bell(store, onActivity)
-            Box(Modifier.size(34.dp).clip(CircleShape).clickable(onClickLabel = "My profile", onClick = onProfile)) { Avatar(store.card.copy(ring = false, shape = 0), 34) }
         } }
         item { StoryRow(store, onCreate) }
         if (store.posts.any { it.authorId == "sample" }) item {
