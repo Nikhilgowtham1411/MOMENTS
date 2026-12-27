@@ -1,7 +1,7 @@
 package com.moments.app
 
 import android.os.Bundle
-import android.view.WindowManager
+import android.content.Intent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -38,11 +38,10 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val bars = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         enableEdgeToEdge(bars, bars)
-        // No screenshots or screen recording anywhere in the app, and a blank preview in recent apps.
-        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         val store = Store(applicationContext)
         Link.attach(applicationContext, store)
         Updates.schedule(applicationContext)
+        if (savedInstanceState == null) Inbox.read(this, intent, store)
         setContent {
             MaterialTheme(darkColorScheme(primary = Pop, onPrimary = Ink, background = Ink, surface = Panel, onSurface = Color.White)) {
                 Surface(Modifier.fillMaxSize(), color = Ink, contentColor = Color.White) {
@@ -51,6 +50,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        Inbox.read(this, intent, Link.current())
     }
 
     override fun onStart() { super.onStart(); Link.visible(true) }
@@ -78,6 +82,7 @@ private fun App(store: Store) {
             1 -> Box(Modifier.safeDrawingPadding()) { Auth(store) }
             else -> {
                 BackHandler(stack.size > 1) { back() }
+                SharedIn(store) { go(it) }
                 LaunchedEffect(Unit) { Link.refresh() }
                 LaunchedEffect(Link.openNow) { Link.openNow?.let { Link.openNow = null; go("chat:$it") } }
                 Link.incoming.firstOrNull()?.let { ask -> Invite(store, ask) }
@@ -89,10 +94,12 @@ private fun App(store: Store) {
                     }, label = "route") { r ->
                         holder.SaveableStateProvider(r) {
                             when {
-                                r == "home" -> Feed(store, { go("activity") }, ::person)
+                                r == "home" -> Feed(store, { go("activity") }, ::person) { go("random") }
                                 r == "chats" -> Chats(store, { go("activity") }) { go("chat:$it") }
                                 r == "nearby" -> Nearby(store, { go("activity") }, ::person) { go("chat:$it") }
-                                r == "moments" -> Hub(store, { go("movie") }, { go("activity") })
+                                r == "moments" -> Hub(store, { go("movie") }, { go("activity") }, { go("events") }) { go("random") }
+                                r == "events" -> Events(store, ::back)
+                                r == "random" -> Random(store, ::back, ::person) { go("chat:$it") }
                                 r == "me" -> CardWeb(store, null) { go("activity") }
                                 r == "activity" -> ActivityScreen(store, ::back, ::person)
                                 r == "movie" -> Movie(store, ::back, ::person) { go("chat:$it") }

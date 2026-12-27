@@ -20,6 +20,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -71,6 +72,7 @@ fun Chats(store: Store, onActivity: () -> Unit, onChat: (String) -> Unit) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ChatThread(store: Store, id: String, onBack: () -> Unit, onPerson: () -> Unit) {
     val ctx = LocalContext.current
@@ -79,6 +81,7 @@ fun ChatThread(store: Store, id: String, onBack: () -> Unit, onPerson: () -> Uni
     val msgs = store.chats[id] ?: emptyList()
     var text by rememberSaveable { mutableStateOf("") }
     var menu by remember { mutableStateOf(false) }
+    var reacting by remember { mutableStateOf<Long?>(null) }
     val list = rememberLazyListState()
     val friend = id in store.friends
     val on = id in Link.online
@@ -117,9 +120,20 @@ fun ChatThread(store: Store, id: String, onBack: () -> Unit, onPerson: () -> Uni
             items(msgs) { m ->
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = if (m.mine) Alignment.End else Alignment.Start) {
                     val shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = if (m.mine) 20.dp else 4.dp, bottomEnd = if (m.mine) 4.dp else 20.dp)
-                    Text(m.text, Modifier.widthIn(max = 290.dp).clip(shape)
+                    Column(Modifier.widthIn(max = 290.dp).clip(shape)
                         .background(if (m.mine) Brush.linearGradient(listOf(Color(0xFFFFC9A8), Color(0xFFFF7E91))) else SolidColor(Color(0x2EFFFFFF)))
-                        .padding(horizontal = 14.dp, vertical = 10.dp), color = if (m.mine) Ink else Color.White)
+                        .combinedClickable(onClick = {}, onLongClick = { reacting = m.id })
+                        .padding(horizontal = 14.dp, vertical = 10.dp)) {
+                        rememberPhoto(m.photo)?.let { Image(it, null, Modifier.size(220.dp).clip(RoundedCornerShape(12.dp)), contentScale = ContentScale.Crop) }
+                        if (m.text.isNotEmpty()) Text(m.text, color = if (m.mine) Ink else Color.White)
+                        if (m.link.isNotEmpty()) LinkCard(m.link)
+                    }
+                    if (m.react.isNotEmpty()) Text(m.react, fontSize = 18.sp)
+                    if (reacting == m.id) Row(Modifier.glass(20).padding(6.dp)) {
+                        listOf("❤️", "😂", "🔥", "😮", "👍").forEach { e ->
+                            Text(e, Modifier.clickable { Link.react(id, m.id, e); reacting = null }.padding(8.dp), fontSize = 22.sp)
+                        }
+                    }
                     Text(clock(m.at), Modifier.padding(horizontal = 6.dp, vertical = 2.dp), color = Dim, fontSize = 10.sp)
                 }
             }

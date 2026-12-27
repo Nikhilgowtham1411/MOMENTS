@@ -6,6 +6,7 @@ import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -84,29 +85,11 @@ private fun ShortCard(store: Store, person: Person, onClick: () -> Unit) {
     PersonRow(person.name, if (common.isEmpty()) person.interests.take(2).joinToString(" • ") else "You both like " + common.joinToString(", "), person.card, onClick)
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun Nearby(store: Store, onActivity: () -> Unit, onPerson: (String) -> Unit, onChat: (String) -> Unit) {
-    var mode by rememberSaveable { mutableStateOf(0) }
     var settings by remember { mutableStateOf(false) }
     var picked by remember { mutableStateOf<Person?>(null) }
-    var searching by rememberSaveable { mutableStateOf(false) }
-    var match by rememberSaveable { mutableStateOf<String?>(null) }
-    var turn by rememberSaveable { mutableStateOf(0) }
-
     val people = Link.online.keys.mapNotNull { store.peers[it] }.filter { it.id !in store.blocked }
-        .sortedByDescending { p -> p.interests.count { it in store.interests } }
-    fun hello(id: String) { if (id in store.accepted) onChat(id) else Link.ask(id, "hi") }
-
-    LaunchedEffect(searching, people.size) {
-        if (searching && people.isNotEmpty()) {
-            delay(2500)
-            // People sharing an interest come first; Next walks through them.
-            val pool = people.filter { p -> p.interests.any { it in store.interests } }.ifEmpty { people }
-            match = pool[turn % pool.size].id
-            searching = false
-        }
-    }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         TopBar("Nearby") {
@@ -114,54 +97,84 @@ fun Nearby(store: Store, onActivity: () -> Unit, onPerson: (String) -> Unit, onC
             Bell(store, onActivity)
         }
         GoLive(store)
-        Choices(listOf("Around me", "Random"), mode) { mode = it }
-        Text("My interests", color = Color.White)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            allInterests.forEach { i ->
-                FilterChip(i in store.interests, { store.toggleInterest(i); Link.hello() }, { Text(i) },
-                    colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Pop, selectedLabelColor = Ink))
-            }
+        if (store.showNearby) {
+            Orbit(true)
+            Center(if (people.isEmpty()) "Scanning around you…" else "${people.size} found, still scanning")
+            TextButton({ Link.restart() }, Modifier.align(Alignment.CenterHorizontally)) { Text("Scan again", color = Pop) }
         }
-        if (mode == 0) {
-            people.forEach { p -> ShortCard(store, p) { picked = p } }
-            if (people.isEmpty() && store.showNearby) { Orbit(true); Center("Looking for people around you…") }
-        } else {
-            Orbit(searching)
-            val found = people.firstOrNull { it.id == match }
-            when {
-                !store.showNearby -> Center("Go live to find a random match.")
-                searching -> Center(if (people.isEmpty()) "No one nearby yet. Still looking…" else "Looking for someone who likes what you like…")
-                found != null -> {
-                    Center("Found a match!")
-                    ShortCard(store, found) { picked = found }
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        BigButton(if (found.id in Link.asked) "Waiting…" else "Say hi", Modifier.weight(1f)) { hello(found.id) }
-                        BigButton("Next", Modifier.weight(1f), Panel, Color.White) { turn++; match = null; searching = true }
-                    }
-                }
-                else -> BigButton("Find a random match") { searching = true }
-            }
-        }
+        people.forEach { p -> ShortCard(store, p) { picked = p } }
     }
 
     if (settings) AlertDialog(onDismissRequest = { settings = false }, containerColor = Sheet,
         confirmButton = { TextButton({ settings = false }) { Text("Done", color = Pop) } },
         title = { Text("Nearby settings") }, text = { Column(Modifier.verticalScroll(rememberScrollState())) { NearbySettings(store) } })
+    picked?.let { PersonDialog(store, it, onPerson, onChat) { picked = null } }
+}
 
-    picked?.let { p ->
-        val open = p.openCard || p.id in store.friends
-        AlertDialog(onDismissRequest = { picked = null }, containerColor = Sheet,
-            title = { Text(p.name) },
-            text = {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                    Avatar(p.card, 96)
-                    Text(p.interests.joinToString(" • "), textAlign = TextAlign.Center)
-                    if (!open) Text("Full card opens only after you become friends.", color = Dim, textAlign = TextAlign.Center)
+@Composable
+fun PersonDialog(store: Store, p: Person, onPerson: (String) -> Unit, onChat: (String) -> Unit, close: () -> Unit) {
+    val open = p.openCard || p.id in store.friends
+    AlertDialog(onDismissRequest = close, containerColor = Sheet,
+        title = { Text(p.name) },
+        text = {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                Avatar(p.card, 96)
+                Text(p.interests.joinToString(" • "), textAlign = TextAlign.Center)
+                if (!open) Text("Full card opens only after you become friends.", color = Dim, textAlign = TextAlign.Center)
+            }
+        },
+        confirmButton = { TextButton({ close(); if (p.id in store.accepted) onChat(p.id) else Link.ask(p.id, "hi") }) { Text(if (p.id in store.accepted) "Open chat" else "Send request", color = Pop) } },
+        dismissButton = { if (open) TextButton({ close(); onPerson(p.id) }) { Text("View full card", color = Color.White) } })
+}
+
+/** Random is a search: pick interests, then suggestions appear. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun Random(store: Store, onBack: () -> Unit, onPerson: (String) -> Unit, onChat: (String) -> Unit) {
+    var adding by remember { mutableStateOf(false) }
+    var word by remember { mutableStateOf("") }
+    var searching by rememberSaveable { mutableStateOf(false) }
+    var done by rememberSaveable { mutableStateOf(false) }
+    var picked by remember { mutableStateOf<Person?>(null) }
+    val shown = (store.interests + listOf("Movies", "Music", "Travel", "Food", "Gaming")).distinct().take(maxOf(5, store.interests.size))
+    val found = Link.online.keys.mapNotNull { store.peers[it] }.filter { p -> p.id !in store.blocked && p.interests.any { it in store.interests } }
+    LaunchedEffect(searching) { if (searching) { delay(2000); searching = false; done = true } }
+
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        TopBar("Random", onBack)
+        GoLive(store)
+        Text("Your interests", color = Color.White)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            shown.forEach { i ->
+                FilterChip(i in store.interests, { store.toggleInterest(i); Link.hello(); done = false }, { Text(i) },
+                    colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Pop, selectedLabelColor = Ink))
+            }
+            IconButton({ adding = true }) { Icon(Icons.Default.Add, "Add interest", tint = Pop) }
+        }
+        BigButton("Search") { done = false; searching = true }
+        if (searching) Orbit(true)
+        if (done) {
+            Text("Suggested for you", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            if (found.isEmpty()) Text("No live person with these interests in range yet. Try again shortly.", color = Dim)
+            found.chunked(2).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    row.forEach { p ->
+                        Column(Modifier.weight(1f).glass(22).clickable { picked = p }.padding(14.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Avatar(p.card, 72)
+                            Text(p.name, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1)
+                            Text(p.interests.filter { it in store.interests }.joinToString(", "), color = Dim, fontSize = 12.sp, maxLines = 1)
+                            TextButton({ store.toggleFollow(p.id) }) { Text(if (p.id in store.following) "Following" else "Follow", color = Pop) }
+                        }
+                    }
+                    if (row.size == 1) Spacer(Modifier.weight(1f))
                 }
-            },
-            confirmButton = { TextButton({ picked = null; hello(p.id) }) { Text(if (p.id in store.accepted) "Open chat" else "Send request", color = Pop) } },
-            dismissButton = { if (open) TextButton({ picked = null; onPerson(p.id) }) { Text("View full card", color = Color.White) } })
+            }
+        }
     }
+    if (adding) AlertDialog(onDismissRequest = { adding = false }, containerColor = Sheet,
+        title = { Text("Add interest") }, text = { Field(word, "Interest") { word = it.take(20) } },
+        confirmButton = { TextButton({ store.addInterest(word); word = ""; adding = false; done = false; Link.hello() }) { Text("Add", color = Pop) } })
+    picked?.let { PersonDialog(store, it, onPerson, onChat) { picked = null } }
 }
 
 @Composable

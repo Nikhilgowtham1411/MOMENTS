@@ -57,8 +57,11 @@ data class CardStyle(
     }
 }
 
-data class Post(val id: Long, val author: String, val text: String, val photo: String = "", val likes: Int = 0, val liked: Boolean = false, val mine: Boolean = false, val authorId: String = "")
-data class Msg(val mine: Boolean, val text: String, val at: Long = System.currentTimeMillis())
+data class Post(val id: Long, val author: String, val text: String, val photo: String = "", val likes: Int = 0, val liked: Boolean = false, val mine: Boolean = false, val authorId: String = "", val link: String = "")
+data class Msg(val mine: Boolean, val text: String, val at: Long = System.currentTimeMillis(), val id: Long = at, val react: String = "", val photo: String = "", val link: String = "")
+data class Story(val id: Long, val authorId: String, val author: String, val photo: String, val song: String = "", val mine: Boolean = false)
+/** [where] is a meeting link for online events and a place for offline ones. */
+data class Event(val id: String, val title: String, val online: Boolean, val where: String, val time: String, val host: String, val mine: Boolean = false)
 /** A show someone is open for. [who]: 0 anyone, 1 women, 2 men may invite. */
 data class Plan(val movie: String, val theatre: String, val time: String, val who: Int)
 /** A real person met over Nearby. [openCard] is false for people who only accept stranger messages. */
@@ -75,6 +78,9 @@ class Store(private val ctx: Context) {
     val uid: String = p.getString("uid", null) ?: List(8) { "abcdefghijklmnopqrstuvwxyz0123456789".random() }.joinToString("")
         .also { p.edit().putString("uid", it).apply() }
     val peers = mutableStateMapOf<String, Person>()
+    val stories = mutableStateListOf<Story>()
+    val events = mutableStateListOf<Event>()
+    val interestsExtra = mutableStateListOf<String>()
     /** People whose chat request was accepted, by either side. */
     val accepted = mutableStateListOf<String>()
     var plan by mutableStateOf<Plan?>(null)
@@ -109,13 +115,15 @@ class Store(private val ctx: Context) {
         runCatching {
             val a = JSONArray(p.getString("posts", "[]"))
             for (i in 0 until a.length()) a.getJSONObject(i).let {
-                posts.add(Post(it.getLong("id"), it.getString("a"), it.getString("t"), it.optString("p"), it.optInt("l"), it.optBoolean("ld"), it.optBoolean("m"), it.optString("u")))
+                posts.add(Post(it.getLong("id"), it.getString("a"), it.getString("t"), it.optString("p"), it.optInt("l"), it.optBoolean("ld"), it.optBoolean("m"), it.optString("u"), it.optString("k")))
             }
         }
         runCatching {
             val o = JSONObject(p.getString("chats", "{}")!!)
-            o.keys().forEach { k -> val a = o.getJSONArray(k); chats[k] = List(a.length()) { Msg(a.getJSONObject(it).getBoolean("m"), a.getJSONObject(it).getString("t"), a.getJSONObject(it).optLong("at", System.currentTimeMillis())) } }
+            o.keys().forEach { k -> val a = o.getJSONArray(k); chats[k] = List(a.length()) { a.getJSONObject(it).let { m -> val at = m.optLong("at", System.currentTimeMillis()); Msg(m.getBoolean("m"), m.getString("t"), at, m.optLong("id", at), m.optString("r"), m.optString("p"), m.optString("k")) } } }
         }
+        loadExtras()
+        seedDemo()
         purge()
     }
 
@@ -197,6 +205,79 @@ class Store(private val ctx: Context) {
         if (hasMet(name)) return
         met++
         p.edit().putInt("met", met).putStringSet("metWith", p.getStringSet("metWith", emptySet())!! + name).apply()
+    }
+
+    fun react(chat: String, msgId: Long, emoji: String) {
+        chats[chat] = (chats[chat] ?: return).map { if (it.id == msgId) it.copy(react = emoji) else it }
+        saveChats()
+    }
+
+    private fun loadExtras() {
+        interestsExtra.addAll(p.getStringSet("custom", emptySet())!!)
+        runCatching {
+            val a = JSONArray(p.getString("stories", "[]"))
+            for (i in 0 until a.length()) a.getJSONObject(i).let { stories.add(Story(it.getLong("id"), it.getString("u"), it.getString("a"), it.getString("p"), it.optString("s"), it.optBoolean("m"))) }
+        }
+        runCatching {
+            val a = JSONArray(p.getString("events", "[]"))
+            for (i in 0 until a.length()) a.getJSONObject(i).let { events.add(Event(it.getString("id"), it.getString("n"), it.optBoolean("o"), it.optString("w"), it.optString("tm"), it.optString("h"), it.optBoolean("m"))) }
+        }
+        // Stories last one day.
+        stories.filter { it.authorId != "demo" && it.id < System.currentTimeMillis() - 86_400_000L }.forEach { removeStory(it) }
+    }
+
+    fun addStory(s: Story) {
+        stories.filter { it.id == s.id && it.authorId == s.authorId }.forEach { stories.remove(it) }
+        stories.add(0, s)
+        stories.filter { !it.mine && it.authorId != "demo" }.drop(20).forEach { removeStory(it) }
+        saveStories()
+    }
+    fun removeStory(s: Story) {
+        stories.remove(s)
+        listOf(s.photo, s.song).filter { it.isNotEmpty() }.forEach { File(it).delete() }
+        saveStories()
+    }
+    private fun saveStories() {
+        val a = JSONArray()
+        stories.forEach { a.put(JSONObject().put("id", it.id).put("u", it.authorId).put("a", it.author).put("p", it.photo).put("s", it.song).put("m", it.mine)) }
+        p.edit().putString("stories", a.toString()).apply()
+    }
+
+    fun addEvent(e: Event) {
+        if (events.any { it.id == e.id }) return
+        events.add(0, e)
+        while (events.size > 50) events.removeAt(events.lastIndex)
+        saveEvents()
+    }
+    fun removeEvent(e: Event) { events.remove(e); saveEvents() }
+    private fun saveEvents() {
+        val a = JSONArray()
+        events.forEach { a.put(JSONObject().put("id", it.id).put("n", it.title).put("o", it.online).put("w", it.where).put("tm", it.time).put("h", it.host).put("m", it.mine)) }
+        p.edit().putString("events", a.toString()).apply()
+    }
+
+    fun addInterest(name: String) {
+        val n = name.trim().replace(",", " ").take(20)
+        if (n.isEmpty()) return
+        if (n !in allInterests && n !in interestsExtra) { interestsExtra.add(n); p.edit().putStringSet("custom", interestsExtra.toSet()).apply() }
+        if (n !in interests) toggleInterest(n)
+    }
+
+    private fun fromAssets(name: String): String = runCatching {
+        val f = File(ctx.filesDir, "demo_$name")
+        ctx.assets.open("demo/$name").use { i -> f.outputStream().use { i.copyTo(it) } }
+        f.absolutePath
+    }.getOrDefault("")
+
+    /** One clearly labelled AI demo account so that Home and Stories have something to show. */
+    private fun seedDemo() {
+        if (p.getBoolean("demo", false)) return
+        val name = "Maya · AI demo"
+        posts.add(Post(1, name, "Golden light ✨ (AI generated image)", fromAssets("post.jpg"), authorId = "demo"))
+        savePosts()
+        addStory(Story(2, "demo", name, fromAssets("story2.jpg")))
+        addStory(Story(3, "demo", name, fromAssets("story1.jpg"), fromAssets("tune.wav")))
+        p.edit().putBoolean("demo", true).apply()
     }
 
     fun nameOf(id: String) = peers[id]?.name ?: "Someone"
@@ -281,7 +362,7 @@ class Store(private val ctx: Context) {
 
     fun savePosts() {
         val a = JSONArray()
-        posts.forEach { a.put(JSONObject().put("id", it.id).put("a", it.author).put("t", it.text).put("p", it.photo).put("l", it.likes).put("ld", it.liked).put("m", it.mine).put("u", it.authorId)) }
+        posts.forEach { a.put(JSONObject().put("id", it.id).put("a", it.author).put("t", it.text).put("p", it.photo).put("l", it.likes).put("ld", it.liked).put("m", it.mine).put("u", it.authorId).put("k", it.link)) }
         p.edit().putString("posts", a.toString()).apply()
     }
 
@@ -289,7 +370,7 @@ class Store(private val ctx: Context) {
     fun openChat(to: String) { if (to !in chats) { chats[to] = emptyList(); saveChats() } }
     private fun saveChats() {
         val o = JSONObject()
-        chats.forEach { (k, v) -> o.put(k, JSONArray(v.map { JSONObject().put("m", it.mine).put("t", it.text).put("at", it.at) })) }
+        chats.forEach { (k, v) -> o.put(k, JSONArray(v.map { JSONObject().put("m", it.mine).put("t", it.text).put("at", it.at).put("id", it.id).put("r", it.react).put("p", it.photo).put("k", it.link) })) }
         p.edit().putString("chats", o.toString()).apply()
     }
 

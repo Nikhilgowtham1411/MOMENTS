@@ -27,7 +27,7 @@ data class Ask(val id: String, val kind: String)
 object Link {
     private const val SERVICE = "com.moments.app"
     private const val CHUNK = 30_000
-    private const val LIMIT = 900_000
+    private const val LIMIT = 6_500_000
     private val idShape = Regex("[a-z0-9]{8}")
 
     private lateinit var app: Context
@@ -54,6 +54,7 @@ object Link {
     private val parts = HashMap<String, ByteArrayOutputStream>()
     private val greeted = HashSet<String>()
 
+    fun current() = store
     fun attach(ctx: Context, s: Store) { app = ctx; store = s }
 
     fun permissions(): Array<String> = when {
@@ -139,6 +140,8 @@ object Link {
                 online[id] = endpoint; error = ""
                 send(id, helloMessage())
                 store.posts.filter { it.mine }.take(8).forEach { send(id, postMessage(it)) }
+                store.stories.filter { it.mine }.take(3).forEach { send(id, storyMessage(it)) }
+                store.events.filter { it.mine }.take(10).forEach { send(id, eventMessage(it)) }
             } else { ends.remove(endpoint); later((3000L..7000L).random()) { connect(endpoint) } }
         }
         override fun onDisconnected(endpoint: String) {
@@ -212,7 +215,7 @@ object Link {
         return o
     }
 
-    private fun postMessage(p: Post) = msg("post").put("id", p.id).put("x", p.text).put("ph", picture(p.photo, 1080, 72))
+    private fun postMessage(p: Post) = msg("post").put("id", p.id).put("x", p.text).put("k", p.link).put("ph", picture(p.photo, 1080, 72))
 
     /** Tells everyone connected about a change to the profile, settings or show plan. */
     fun hello() {
@@ -241,9 +244,26 @@ object Link {
         if (yes) { store.accept(id); openNow = id }
     }
 
-    fun chat(to: String, text: String) {
-        if (send(to, msg("msg").put("x", text))) store.send(to, Msg(true, text))
+    fun chat(to: String, text: String, photo: String = "", link: String = "") {
+        val at = System.currentTimeMillis()
+        if (send(to, msg("msg").put("x", text).put("id", at).put("ph", picture(photo, 900, 70)).put("k", link)))
+            store.send(to, Msg(true, text, at, photo = photo, link = link))
     }
+
+    fun react(to: String, msgId: Long, emoji: String) {
+        if (send(to, msg("react").put("id", msgId).put("e", emoji))) store.react(to, msgId, emoji)
+    }
+
+    private fun storyMessage(s: Story): JSONObject {
+        val song = File(s.song)
+        val data = if (s.song.isNotEmpty() && song.length() in 1..4_000_000L) Base64.encodeToString(song.readBytes(), Base64.NO_WRAP) else ""
+        return msg("story").put("id", s.id).put("ph", picture(s.photo, 1080, 75)).put("song", data)
+    }
+
+    private fun eventMessage(e: Event) = msg("event").put("id", e.id).put("n", e.title).put("o", e.online).put("w", e.where).put("tm", e.time).put("h", e.host)
+
+    fun shareStory(s: Story) { if (online.isNotEmpty()) storyMessage(s).let { m -> online.keys.toList().forEach { send(it, m) } } }
+    fun shareEvent(e: Event) { online.keys.toList().forEach { send(it, eventMessage(e)) } }
 
     fun friend(id: String) {
         if (id in friendWaiting) {
@@ -283,8 +303,10 @@ object Link {
             "no" -> if (asked.remove(id)) store.notify("${person.name} declined")
             "msg" -> {
                 val text = o.optString("x").take(1000)
-                if (trusted && text.isNotBlank()) {
-                    store.send(id, Msg(false, text))
+                val mid = o.optLong("id")
+                val photo = if (trusted) savePicture(o.optString("ph"), "chat_${id}_$mid", 700_000) else ""
+                if (trusted && (text.isNotBlank() || photo.isNotEmpty())) {
+                    store.send(id, Msg(false, text, id = mid, photo = photo, link = o.optString("k").take(300)))
                     if (reading != id) store.notify("New message from ${person.name}")
                 }
             }
@@ -298,8 +320,20 @@ object Link {
                 if (postId <= 0) return
                 val photo = savePicture(o.optString("ph"), "rpost_${id}_$postId", 700_000)
                 val text = o.optString("x").take(280)
-                if (text.isNotEmpty() || photo.isNotEmpty())
-                    store.addRemotePost(Post(postId, person.name, text, photo, authorId = id))
+                val link = o.optString("k").take(300)
+                if (text.isNotEmpty() || photo.isNotEmpty() || link.isNotEmpty())
+                    store.addRemotePost(Post(postId, person.name, text, photo, authorId = id, link = link))
+            }
+            "react" -> if (trusted) store.react(id, o.optLong("id"), o.optString("e").take(4))
+            "story" -> {
+                val sid = o.optLong("id")
+                if (sid <= 0 || sid < System.currentTimeMillis() - 86_400_000L || store.stories.any { it.id == sid && it.authorId == id }) return
+                val photo = savePicture(o.optString("ph"), "story_${id}_$sid", 900_000)
+                if (photo.isNotEmpty()) store.addStory(Story(sid, id, person.name, photo, savePicture(o.optString("song"), "song_${id}_$sid", 5_500_000)))
+            }
+            "event" -> {
+                val title = o.optString("n").take(60)
+                if (title.isNotBlank()) store.addEvent(Event(o.optString("id").take(20), title, o.optBoolean("o"), o.optString("w").take(200), o.optString("tm").take(40), person.name))
             }
             "unpost" -> store.posts.firstOrNull { it.authorId == id && it.id == o.optLong("id") }?.let { store.removePost(it) }
             "like" -> store.remoteLike(o.optLong("id"), id, o.optBoolean("on"))
