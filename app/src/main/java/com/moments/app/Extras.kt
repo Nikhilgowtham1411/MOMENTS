@@ -53,7 +53,7 @@ fun LinkCard(link: String) {
     var play by remember(link) { mutableStateOf(true) }
     Box(Modifier.padding(top = 8.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0x33000000))) {
         if (m != null && play) {
-            val url = "https://www.instagram.com/${if (m.groupValues[1] == "p") "p" else "reel"}/${m.groupValues[2]}/embed"
+            val url = "https://www.instagram.com/${if (m.groupValues[1] == "p") "p" else "reel"}/${m.groupValues[2]}/embed/"
             AndroidView(modifier = Modifier.fillMaxWidth().height(480.dp), factory = { c ->
                 WebView(c).apply {
                     settings.javaScriptEnabled = true
@@ -64,6 +64,9 @@ fun LinkCard(link: String) {
                     loadUrl(url)
                 }
             }, onRelease = { it.destroy() })
+            // Some reels cannot be shown outside Instagram, so there is always a way to open them there.
+            if (m != null && play) Text("Open in Instagram ↗", Modifier.align(Alignment.BottomCenter).padding(10.dp).clip(RoundedCornerShape(20.dp))
+                .background(Color(0xE6120717)).clickable { open(ctx, link) }.padding(horizontal = 16.dp, vertical = 8.dp), color = Pop, fontSize = 13.sp, fontWeight = FontWeight.Bold)
         } else Column(Modifier.fillMaxWidth().clickable { if (m != null) play = true else open(ctx, link) }.padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(Icons.Default.PlayCircle, null, Modifier.size(52.dp), tint = Pop)
             Text(if (m != null) "Instagram • tap to play" else "Open link", color = Color.White)
