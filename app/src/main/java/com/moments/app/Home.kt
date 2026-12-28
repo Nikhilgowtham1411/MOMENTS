@@ -76,13 +76,15 @@ fun Feed(store: Store, onActivity: () -> Unit, onPerson: (String) -> Unit, onCre
             Bell(store, onActivity)
         } }
         item { StoryRow(store, onCreate) }
+        if (!Cloud.on) item { BigButton("Go online: log in or create account") { store.logout() } }
+        else if (Cloud.problem.isNotEmpty()) item { Text(Cloud.problem, color = Rose, fontSize = 12.sp) }
         if (store.posts.any { it.authorId == "sample" }) item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Sample posts are shown below.", Modifier.weight(1f), color = Dim, fontSize = 12.sp)
                 TextButton({ store.removeSamples() }) { Text("Remove samples", color = Pop, fontSize = 12.sp) }
             }
         }
-        if (store.posts.isEmpty()) item { Text("No posts yet. Share the first one. Posts from people near you appear when both phones have Nearby live.", color = Dim) }
+        if (store.posts.isEmpty()) item { Text("No posts yet. Tap + to share the first one.", color = Dim) }
         items(store.posts.filter { it.authorId !in store.blocked }, key = { "${it.authorId}:${it.id}" }) { PostCard(store, it, onPerson) }
     }
     // Always in reach, however far the feed is scrolled.

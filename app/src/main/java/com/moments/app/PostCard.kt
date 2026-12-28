@@ -142,6 +142,7 @@ fun PostCard(store: Store, post: Post, onPerson: (String) -> Unit) {
                         menu = false
                         if (post.mine) { store.removePost(post); Link.unshare(post.id) } else store.hidePost(post)
                     })
+                    if (Cloud.isCloud(post.authorId)) DropdownMenuItem({ Text("Report") }, { menu = false; Cloud.report(post); store.hidePost(post) })
                 }
             }
         }

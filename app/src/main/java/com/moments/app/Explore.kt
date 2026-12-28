@@ -19,6 +19,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import kotlinx.coroutines.delay
 
 /** A mosaic of posts with one search box over the people, posts and events this phone knows about. */
 @Composable
@@ -28,12 +29,17 @@ fun Explore(store: Store, onBack: () -> Unit, onPerson: (String) -> Unit, onChat
     var picked by remember { mutableStateOf<Person?>(null) }
     var shown by remember { mutableStateOf<String?>(null) }
     val word = q.trim()
+    var online by remember { mutableStateOf(listOf<Person>()) }
+    LaunchedEffect(word) {
+        online = emptyList()
+        if (Cloud.on && word.length >= 2) { delay(400); online = runCatching { Cloud.search(word) }.getOrDefault(emptyList()) }
+    }
     fun has(s: String) = s.contains(word, true)
     val posts = store.posts.filter {
         it.authorId !in store.blocked && (!onlySaved || store.key(it) in store.saved) &&
             (word.isEmpty() || has(it.text) || has(if (it.mine) store.card.name else it.author))
     }
-    val people = if (word.isEmpty()) emptyList() else store.peers.values.filter { it.id !in store.blocked && (has(it.name) || it.interests.any(::has)) }
+    val people = if (word.isEmpty()) emptyList() else (online + store.peers.values.filter { it.id !in store.blocked && (has(it.name) || it.interests.any(::has)) }).distinctBy { it.id }
     val events = if (word.isEmpty()) emptyList() else store.events.filter { has(it.title) || has(it.host) }
 
     @Composable

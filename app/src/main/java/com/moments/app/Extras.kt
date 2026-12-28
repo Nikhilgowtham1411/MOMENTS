@@ -50,7 +50,7 @@ private fun open(ctx: Context, url: String) {
 fun LinkCard(link: String) {
     val ctx = LocalContext.current
     val m = instagram.find(link)
-    var play by remember(link) { mutableStateOf(false) }
+    var play by remember(link) { mutableStateOf(true) }
     Box(Modifier.padding(top = 8.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0x33000000))) {
         if (m != null && play) {
             val url = "https://www.instagram.com/${if (m.groupValues[1] == "p") "p" else "reel"}/${m.groupValues[2]}/embed"
@@ -185,7 +185,7 @@ fun Events(store: Store, onBack: () -> Unit) {
                     Choices(listOf("Voice", "Video", "Meet up"), type) { type = it }
                     Choices(listOf("Public", "Private"), if (private) 1 else 0) { private = it == 1 }
                     if (type == 2) Field(place, "Public place") { place = it.take(200) }
-                    Text(if (private) "Only people you send the link to." else "People near you can also see it.", color = Dim, fontSize = 12.sp)
+                    Text(if (private) "Only people you send the link to." else if (Cloud.on) "Everyone on Moments can see it." else "People near you can also see it.", color = Dim, fontSize = 12.sp)
                 }
             },
             confirmButton = {

@@ -55,6 +55,9 @@ object Link {
     private val greeted = HashSet<String>()
 
     fun current() = store
+    val inFront get() = foreground
+    /** True when a message can reach this person right now. */
+    fun reachable(id: String) = id in online || Cloud.on && Cloud.isCloud(id)
     fun attach(ctx: Context, s: Store) { app = ctx; store = s }
 
     fun permissions(): Array<String> = when {
@@ -227,32 +230,37 @@ object Link {
     }
 
     fun share(p: Post) {
+        Cloud.push(p)
         if (online.isEmpty()) return
         val m = postMessage(p)
         online.keys.toList().forEach { send(it, m) }
     }
 
-    fun unshare(postId: Long) { online.keys.toList().forEach { send(it, msg("unpost").put("id", postId)) } }
-    fun like(to: String, postId: Long, on: Boolean) { send(to, msg("like").put("id", postId).put("on", on)) }
+    fun unshare(postId: Long) { Cloud.unpost(postId); online.keys.toList().forEach { send(it, msg("unpost").put("id", postId)) } }
+    fun like(to: String, postId: Long, on: Boolean) { if (Cloud.isCloud(to)) Cloud.like(to, postId, on) else send(to, msg("like").put("id", postId).put("on", on)) }
 
     fun ask(id: String, kind: String) {
+        if (Cloud.isCloud(id)) { Cloud.ask(id, kind); return }
         if (id in asked) return
         if (send(id, msg("ask").put("kind", kind))) asked.add(id)
     }
 
     fun answer(id: String, yes: Boolean) {
         incoming.removeAll { it.id == id }
+        if (Cloud.isCloud(id)) { Cloud.answer(id, yes); return }
         if (!send(id, msg(if (yes) "ok" else "no"))) return
         if (yes) { store.accept(id); openNow = id }
     }
 
     fun chat(to: String, text: String, photo: String = "", link: String = "") {
+        if (Cloud.isCloud(to)) { Cloud.message(to, text, photo, link); return }
         val at = System.currentTimeMillis()
         if (send(to, msg("msg").put("x", text).put("id", at).put("ph", picture(photo, 900, 70)).put("k", link)))
             store.send(to, Msg(true, text, at, photo = photo, link = link))
     }
 
     fun react(to: String, msgId: Long, emoji: String) {
+        if (Cloud.isCloud(to)) { store.react(to, msgId, emoji); return }
         if (send(to, msg("react").put("id", msgId).put("e", emoji))) store.react(to, msgId, emoji)
     }
 
@@ -264,6 +272,12 @@ object Link {
     /** A comment is kept by the post's author, who passes the list on to everyone nearby. */
     fun comment(post: Post, text: String): Boolean {
         val name = store.card.name
+        if (Cloud.on && (post.mine || Cloud.isCloud(post.authorId))) {
+            Cloud.comment(post, text)
+            store.setComments(store.key(post), store.comments[store.key(post)].orEmpty() + Comment(name, text))
+            if (post.mine) sendComments(post.id)
+            return true
+        }
         if (post.mine) { store.setComments("me:${post.id}", store.comments["me:${post.id}"].orEmpty() + Comment(name, text)); sendComments(post.id); return true }
         if (!send(post.authorId, msg("comment").put("id", post.id).put("x", text))) return false
         store.setComments(store.key(post), store.comments[store.key(post)].orEmpty() + Comment(name, text))
@@ -278,10 +292,11 @@ object Link {
 
     private fun eventMessage(e: Event) = msg("event").put("id", e.id).put("n", e.title).put("o", e.online).put("w", e.where).put("h", e.host).put("v", e.video)
 
-    fun shareStory(s: Story) { if (online.isNotEmpty()) storyMessage(s).let { m -> online.keys.toList().forEach { send(it, m) } } }
-    fun shareEvent(e: Event) { if (e.open) online.keys.toList().forEach { send(it, eventMessage(e)) } }
+    fun shareStory(s: Story) { Cloud.story(s); if (online.isNotEmpty()) storyMessage(s).let { m -> online.keys.toList().forEach { send(it, m) } } }
+    fun shareEvent(e: Event) { if (e.open) Cloud.group(e); if (e.open) online.keys.toList().forEach { send(it, eventMessage(e)) } }
 
     fun friend(id: String) {
+        if (Cloud.isCloud(id)) { Cloud.friend(id); return }
         if (id in friendWaiting) {
             if (send(id, msg("friendOk"))) { friendWaiting.remove(id); store.addFriend(id) }
         } else if (send(id, msg("friend"))) friendAsked.add(id)
@@ -290,6 +305,7 @@ object Link {
     fun block(id: String) {
         online[id]?.let { client.disconnectFromEndpoint(it); ends.remove(it) }
         online.remove(id); incoming.removeAll { it.id == id }
+        if (Cloud.isCloud(id)) Cloud.block(id)
         store.block(id)
     }
 

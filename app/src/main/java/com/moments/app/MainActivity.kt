@@ -40,6 +40,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(bars, bars)
         val store = Store(applicationContext)
         Link.attach(applicationContext, store)
+        Cloud.attach(applicationContext, store)
         Updates.schedule(applicationContext)
         if (savedInstanceState == null) Inbox.read(this, intent, store)
         setContent {
@@ -84,6 +85,7 @@ private fun App(store: Store) {
                 BackHandler(stack.size > 1) { back() }
                 SharedIn(store) { go(it) }
                 LaunchedEffect(Unit) { Link.refresh() }
+                LaunchedEffect(Unit) { Cloud.keepUp() }
                 LaunchedEffect(Link.openNow) { Link.openNow?.let { Link.openNow = null; go("chat:$it") } }
                 Link.incoming.firstOrNull()?.let { ask -> Invite(store, ask) }
                 Scaffold(containerColor = Color.Transparent, contentColor = Color.White, bottomBar = {
@@ -101,7 +103,7 @@ private fun App(store: Store) {
                                 r == "moments" -> Hub(store, { go("movie") }, { go("activity") }, { go("events") })
                                 r == "events" -> Events(store, ::back)
                                 r == "explore" -> Explore(store, ::back, ::person) { go("chat:$it") }
-                                r == "me" -> CardWeb(store, null) { go("activity") }
+                                r == "me" -> CardWeb(store, null, { go("create") }) { go("activity") }
                                 r == "activity" -> ActivityScreen(store, ::back, ::person)
                                 r == "movie" -> Movie(store, ::back, ::person) { go("chat:$it") }
                                 r.startsWith("chat:") -> r.removePrefix("chat:").let { n -> ChatThread(store, n, ::back) { person(n) } }

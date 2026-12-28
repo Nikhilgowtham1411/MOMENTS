@@ -27,7 +27,7 @@ private fun thumbs(posts: List<Post>): String = org.json.JSONArray(posts.flatMap
 /** The card editor (assets/card.html). With [who] set it shows another person's card, read only. */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun CardWeb(store: Store, who: Person?, onActivity: () -> Unit) {
+fun CardWeb(store: Store, who: Person?, onCreate: () -> Unit = {}, onActivity: () -> Unit) {
     var web by remember { mutableStateOf<WebView?>(null) }
     var files by remember { mutableStateOf<ValueCallback<Array<Uri>>?>(null) }
     var editing by remember { mutableStateOf(false) }
@@ -89,6 +89,7 @@ fun CardWeb(store: Store, who: Person?, onActivity: () -> Unit) {
                     post { val n = name.trim().take(24); if (n.isNotEmpty() && n != store.card.name) { store.saveCard(store.card.copy(name = n)); Link.hello() } }
                 }
                 @JavascriptInterface fun activity() { post { onActivity() } }
+                @JavascriptInterface fun create() { post { onCreate() } }
                 @JavascriptInterface fun editing(on: Boolean) { post { editing = on } }
             }, "MomentsNative")
             loadUrl(url)

@@ -86,7 +86,7 @@ button{font-family:inherit;cursor:pointer}
 .secbody{margin:10px 14px 0;padding:16px;border-radius:20px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);backdrop-filter:blur(10px);line-height:1.5;font-size:15px;position:relative}
 .secbody h3{margin:0 0 8px;font:700 12px Inter;letter-spacing:.1em;text-transform:uppercase;color:var(--peach)}.secbody p{margin:0}
 .secbody .edt{position:absolute;right:10px;top:10px;width:34px;height:34px;border-radius:50%;border:1px solid var(--glass-b);background:rgba(0,0,0,.25);color:#fff;display:grid;place-items:center}
-.secphotos{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.secphotos div{aspect-ratio:1;background-size:cover;background-position:center;border-radius:12px}
+.secphotos{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.addpost{aspect-ratio:1;border:2px dashed #ffb08f;border-radius:12px;background:#ffffff14;color:#ffb08f;font-size:34px;cursor:pointer}.secphotos div{aspect-ratio:1;background-size:cover;background-position:center;border-radius:12px}
 .tags{display:flex;flex-wrap:wrap;gap:8px}.tags span{padding:7px 14px;border-radius:999px;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.18);font-size:14px}
 .secstats{display:grid;grid-template-columns:repeat(3,1fr);text-align:center}.secstats b{display:block;font:600 22px Inter}.secstats span{font-size:12.5px;opacity:.7}
 .mut{opacity:.6}
@@ -394,7 +394,8 @@ function endPtr(e){ptrs.delete(e.pointerId);
  else{clampEl(d.el);updateGeom(d.el);updateOverlay();commit();if(panel)renderSheet()}}
 window.addEventListener('pointerup',endPtr);window.addEventListener('pointercancel',e=>{ptrs.delete(e.pointerId);if(!ptrs.size){drag=null;pinch=null}});
 canvas.addEventListener('click',e=>{if(e.target.closest('[data-cam]')){const el=byId(sel[0]);if(el&&el.type==='image')pickImage(u=>{el.content.src=u;updateContent(el);commit()},1000);return}
- const pl=e.target.closest('[data-play]');if(pl&&mode!=='edit')playCard(pl.closest('.el').dataset.id)});
+ const pl=e.target.closest('[data-play]');if(pl&&mode!=='edit'){playCard(pl.closest('.el').dataset.id);return}
+ if(mode==='view'&&!WHO){const n=e.target.closest('.el'),el=n&&byId(n.dataset.id);if(el&&el.type==='image')pickImage(u=>{el.content.src=u;updateContent(el);commit()},1000)}});
 function dbl(id){const e=byId(id);if(!e||e.locked)return;if(e.type==='text')startEdit(id);else if(e.type==='image'||e.type==='collage')openPanel('photo');else if(e.type==='shape')openPanel('color');else openPanel('widget')}
 function startEdit(id){const e=byId(id),n=nodes[id],t=n.querySelector('.txt');if(!t)return;t.contentEditable='true';n.classList.add('editing');$('#sel').style.display='none';t.focus();const r=document.createRange();r.selectNodeContents(t);const s=getSelection();s.removeAllRanges();s.addRange(r);
  const done=()=>{t.removeEventListener('blur',done);e.content.text=t.innerText.replace(/\n$/,'');t.contentEditable='false';n.classList.remove('editing');updateContent(e);updateOverlay();commit();if(panel)renderSheet()};t.addEventListener('blur',done);t.addEventListener('keydown',k=>{if(k.key==='Escape')t.blur()})}
@@ -438,7 +439,7 @@ function setProp(path,val){const [root,...rest]=path.split('.');
   if(root==='c'||(isScaled(e)&&path==='s.font'))updateContent(e);else{applyStyle(e);updateGeom(e)}});updateOverlay()}
 /* ---------- sections ---------- */
 function secHTML(s){let b;
- if(s.kind==='photos')b=`<div class="secphotos">${[...myPosts(),...(s.images||[])].map(u=>`<div data-bg="${esc(u)}"></div>`).join('')||'<p class="mut">No photos yet.</p>'}</div>`;
+ if(s.kind==='photos'){const add=!WHO&&mode==='view'?'<button class="addpost" data-create aria-label="New post">+</button>':'',list=[...myPosts(),...(s.images||[])];b=`<div class="secphotos">${add}${list.map(u=>`<div data-bg="${esc(u)}"></div>`).join('')||(add?'':'<p class="mut">No photos yet.</p>')}</div>`}
  else if(s.kind==='tags')b=`<div class="tags">${s.body.split(/[,\n]/).map(t=>t.trim()).filter(Boolean).map(t=>`<span>${esc(t)}</span>`).join('')}</div>`;
  else if(s.kind==='stats')b=`<div class="secstats">${s.body.split('\n').map(l=>l.split('|')).filter(a=>a[0].trim()).map(a=>`<div><b>${esc(a[0].trim())}</b><span>${esc((a[1]||'').trim())}</span></div>`).join('')}</div>`;
  else b=`<p>${esc(s.body).replace(/\n/g,'<br>')||'<span class="mut">Nothing here yet.</span>'}</p>`;
@@ -448,7 +449,7 @@ function renderSections(){const S=state.sections;if(activeSec>=S.length)activeSe
  const b=$('#secBody');if(S[activeSec]){b.innerHTML=`<div class="secbody">${mode==='edit'?`<button class="edt" data-secedit aria-label="Edit sections">${ic('edit',16)}</button>`:''}${secHTML(S[activeSec])}</div>`;applyBg(b)}else b.innerHTML='';
  const hue=[8,330,260,200,30,150,290,350,50];$('#fixedBox').innerHTML=`<div class="fixedtabs">${['Posts','Reels','Tagged'].map((t,i)=>`<button data-ft="${i}" class="${i===fixedTab?'on':''}">${t}</button>`).join('')}</div><div class="fixednote">${ic('lock',13)} Posts &amp; reels are part of the fixed app layout — same on every profile</div><div class="tiles ${fixedTab===1?'reels':''}">${hue.map((h,i)=>`<i style="background:linear-gradient(${120+i*25}deg,hsl(${(h+fixedTab*70)%360} 55% 28%),hsl(${(h+fixedTab*70+40)%360} 70% 52%))"></i>`).join('')}</div>`}
 $('#pills').addEventListener('click',e=>{const p=e.target.closest('[data-sec]');if(p){activeSec=+p.dataset.sec;renderSections();return}if(e.target.closest('[data-secadd]')){addSection('Custom');openPanel('sections')}});
-$('#secBody').addEventListener('click',e=>{if(e.target.closest('[data-secedit]'))openPanel('sections')});
+$('#secBody').addEventListener('click',e=>{if(e.target.closest('[data-create]')){NATIVE&&NATIVE.create&&NATIVE.create();return}if(e.target.closest('[data-secedit]'))openPanel('sections')});
 $('#fixedBox').addEventListener('click',e=>{const b=e.target.closest('[data-ft]');if(b){fixedTab=+b.dataset.ft;renderSections()}});
 function myPosts(){try{const src=WHO?window.MomentsPeer:window.MomentsNative;return src&&src.posts?JSON.parse(src.posts()):[]}catch(e){return[]}}
 function addSection(name){const k={Hello:'text',About:'text',Stats:'stats',Photos:'photos',Interests:'tags',Memories:'text',Custom:'text'}[name]||'text';
@@ -457,9 +458,9 @@ function addSection(name){const k={Hello:'text',About:'text',Stats:'stats',Photo
 function renderHeader(){const t=$('#topbar');
  if(mode==='edit')t.innerHTML=`<button class="ibtn" data-top="back" aria-label="Back">${ic('back',22)}</button><div class="title"><b>Edit Profile</b><span>Customize your space</span></div><button class="pillbtn" data-top="preview">${ic('eye',18)} Preview</button><button class="pillbtn primary" data-top="save">${ic('check',18)} Done<i class="dot"></i></button>`;
  else if(mode==='preview')t.innerHTML=`<div class="banner">${ic('eye',18)} Preview — exactly what visitors see</div><button class="pillbtn primary" data-top="edit">${ic('edit',16)} Back to editing</button>`;
- else t.innerHTML=`<div class="title"><b>${WHO?esc(WHO):'My Card'}</b><span>${WHO?'Sample profile':'Moments ID'}</span></div>${WHO?'':`<button class="ibtn" data-top="bell" aria-label="Notifications">🔔</button><button class="pillbtn primary" data-top="edit">${ic('edit',16)} Customize</button>`}`}
+ else t.innerHTML=`<div class="title"><b>${WHO?esc(WHO):'My Card'}</b><span>${WHO?'Sample profile':'Moments ID'}</span></div>${WHO?'':`<button class="ibtn" data-top="create" aria-label="New post" style="font-size:24px">+</button><button class="ibtn" data-top="bell" aria-label="Notifications">🔔</button><button class="pillbtn primary" data-top="edit">${ic('edit',16)} Customize</button>`}`}
 $('#topbar').addEventListener('click',async e=>{const b=e.target.closest('[data-top]');if(!b)return;const k=b.dataset.top;
- if(k==='save'){save();setMode('view')}else if(k==='bell'){NATIVE&&NATIVE.activity()}else if(k==='preview')setMode('preview');else if(k==='edit')setMode('edit');
+ if(k==='save'){save();setMode('view')}else if(k==='bell'){NATIVE&&NATIVE.activity()}else if(k==='create'){NATIVE&&NATIVE.create&&NATIVE.create()}else if(k==='preview')setMode('preview');else if(k==='edit')setMode('edit');
  else if(k==='back'){if(snapshot()!==savedSnap){const r=await ask('You have unsaved changes.',[{t:'Keep editing',v:'k'},{t:'Discard',v:'d'},{t:'Save',v:'s',pri:1}]);if(r==='k')return;if(r==='s')save();else{const o=loadSaved();state=o?{canvas:o.canvas,elements:o.elements,sections:o.sections}:defaultState();hist=[snapshot()];hi=0;layout();applyCanvas();renderAll();renderSections()}}setMode('view')}});
 function renderBottom(){const b=$('#bottom');
  if(mode==='edit'){const T=[['text','type','Text'],['photo','image','Photo'],['widget','layers','Widget'],['color','palette','Color'],['layout','layout','Layout']];b.innerHTML=`<div id="toolbar">${T.map(([k,i,l])=>`<button data-panel="${k}" class="${panel===k?'on':''}">${ic(i,24)}${l}</button>`).join('')}</div>`}

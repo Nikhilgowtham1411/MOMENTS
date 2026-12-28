@@ -22,6 +22,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -97,8 +98,9 @@ fun Nearby(store: Store, onActivity: () -> Unit, onPerson: (String) -> Unit, onC
             IconButton({ settings = true }) { Icon(Icons.Default.Settings, "Nearby settings", tint = Color.White) }
             Bell(store, onActivity)
         }
-        GoLive(store)
         Choices(listOf("Near me", "Random"), mode) { mode = it }
+        if (mode == 0 && Cloud.on) OnlineNear(store) { picked = it }
+        if (mode == 0 || !Cloud.on) GoLive(store)
         if (mode == 1) RandomPane(store, onPerson, onChat)
         else {
         if (store.showNearby) {
@@ -114,6 +116,47 @@ fun Nearby(store: Store, onActivity: () -> Unit, onPerson: (String) -> Unit, onC
         confirmButton = { TextButton({ settings = false }) { Text("Done", color = Pop) } },
         title = { Text("Nearby settings") }, text = { Column(Modifier.verticalScroll(rememberScrollState())) { NearbySettings(store) } })
     picked?.let { PersonDialog(store, it, onPerson, onChat) { picked = null } }
+}
+
+/** People from anywhere on Moments, by how far they are. Distances are approximate and places are never shown. */
+@Composable
+private fun OnlineNear(store: Store, onPick: (Person) -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var km by rememberSaveable { mutableStateOf(2) }
+    var people by remember { mutableStateOf(listOf<Person>()) }
+    var note by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    val ranges = listOf(1, 2, 5, 0)
+    fun look() {
+        if (busy) return
+        busy = true; note = ""
+        scope.launch {
+            try {
+                store.setNearby(true, store.fullCard, store.ttl); Link.refresh()
+                if (km != 0) {
+                    val at = whereAmI(ctx)
+                    if (at == null) { note = "Turn on Location and allow it, then try again."; busy = false; return@launch }
+                    Cloud.location(at.latitude, at.longitude)
+                } else Cloud.publish()
+                people = Cloud.nearby(km)
+                if (people.isEmpty()) note = if (km == 0) "Nobody is showing their profile yet." else "Nobody within $km km right now."
+            } catch (e: CloudError) { note = e.message.orEmpty() }
+            busy = false
+        }
+    }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { look() }
+    Column(Modifier.fillMaxWidth().glass(18).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Find people online", color = Color.White, fontWeight = FontWeight.SemiBold)
+        Choices(listOf("1 km", "2 km", "5 km", "Worldwide"), ranges.indexOf(km)) { km = ranges[it]; people = emptyList(); note = "" }
+        BigButton(if (busy) "Searching…" else "Search") {
+            if (km == 0 || canLocate(ctx)) look()
+            else ask.launch(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION))
+        }
+        Text("Searching also shows your profile to others. Turn it off in Orbit settings.", color = Dim, fontSize = 12.sp)
+        if (note.isNotEmpty()) Text(note, color = Pop, fontSize = 13.sp)
+    }
+    people.forEach { p -> ShortCard(store, p) { onPick(p) } }
 }
 
 @Composable
@@ -142,8 +185,17 @@ private fun RandomPane(store: Store, onPerson: (String) -> Unit, onChat: (String
     var done by rememberSaveable { mutableStateOf(false) }
     var picked by remember { mutableStateOf<Person?>(null) }
     val shown = (store.interests + listOf("Movies", "Music", "Travel", "Food", "Gaming")).distinct().take(maxOf(5, store.interests.size))
-    val found = Link.online.keys.mapNotNull { store.peers[it] }.filter { p -> p.id !in store.blocked && p.interests.any { it in store.interests } }
-    LaunchedEffect(searching) { if (searching) { delay(2000); searching = false; done = true } }
+    var online by remember { mutableStateOf(listOf<Person>()) }
+    var error by remember { mutableStateOf("") }
+    val found = (online + Link.online.keys.mapNotNull { store.peers[it] }.filter { p -> p.interests.any { it in store.interests } })
+        .distinctBy { it.id }.filter { it.id !in store.blocked }
+    LaunchedEffect(searching) {
+        if (searching) {
+            error = ""
+            if (Cloud.on) try { online = Cloud.search("", store.interests.toList()) } catch (e: CloudError) { error = e.message.orEmpty() }
+            delay(1200); searching = false; done = true
+        }
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Your interests", color = Color.White)
@@ -158,7 +210,8 @@ private fun RandomPane(store: Store, onPerson: (String) -> Unit, onChat: (String
         if (searching) Orbit(true)
         if (done) {
             Text("Suggested for you", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-            if (found.isEmpty()) Text("No live person with these interests in range yet. Try again shortly.", color = Dim)
+            if (error.isNotEmpty()) Text(error, color = Rose)
+            else if (found.isEmpty()) Text("Nobody with these interests yet. People appear here after they turn on Show me.", color = Dim)
             found.chunked(2).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     row.forEach { p ->

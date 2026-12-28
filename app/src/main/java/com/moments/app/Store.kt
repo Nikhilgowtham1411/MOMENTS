@@ -6,7 +6,6 @@ import androidx.compose.runtime.*
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-import java.security.MessageDigest
 
 data class CardStyle(
     val name: String = "You",
@@ -76,7 +75,15 @@ val allInterests = listOf("Movies", "Music", "Travel", "Food", "Sci-Fi", "Action
 class Store(private val ctx: Context) {
     private val p = ctx.getSharedPreferences("moments", Context.MODE_PRIVATE)
 
-    init { dropSamples() }
+    init {
+        // One clean start for the online version: everything from the test builds goes.
+        if (!p.getBoolean("fresh", false)) {
+            p.edit().clear().putBoolean("fresh", true).putBoolean("samples", false).putBoolean("v2", true).commit()
+            ctx.filesDir.listFiles()?.forEach { if (it.isFile) it.delete() }
+            runCatching { android.webkit.WebStorage.getInstance().deleteAllData() }
+        }
+        dropSamples()
+    }
 
     /** Random id that other phones use to recognise this one. */
     val uid: String = p.getString("uid", null) ?: List(8) { "abcdefghijklmnopqrstuvwxyz0123456789".random() }.joinToString("")
@@ -143,6 +150,7 @@ class Store(private val ctx: Context) {
     fun readNotes() { unread = 0; p.edit().putInt("unread", 0).apply() }
     fun toggleFollow(name: String) {
         if (name in following) following.remove(name) else { following.add(name); notify("You followed ${nameOf(name)}") }
+        if (Cloud.isCloud(name)) Cloud.follow(name, name in following)
         p.edit().putStringSet("following", following.toSet()).apply()
     }
     fun setNearby(show: Boolean, full: Boolean, minutes: Int) {
@@ -186,24 +194,36 @@ class Store(private val ctx: Context) {
         saveCard(c)
     }
 
-    private fun hash(s: String, salt: String) = MessageDigest.getInstance("SHA-256").digest((salt + s).toByteArray()).joinToString("") { "%02x".format(it) }
-
-    fun register(id: String, pass: String, name: String, g: String) {
-        val salt = System.nanoTime().toString()
-        p.edit().putString("id", id.trim().lowercase()).putString("salt", salt).putString("pw", hash(pass, salt))
-            .putString("gender", g).putBoolean("in", true).apply()
+    fun logout() { p.edit().putBoolean("in", false).apply(); loggedIn = false }
+    fun signIn(c: CardStyle, g: String) {
+        p.edit().putString("gender", g).putBoolean("in", true).apply()
         gender = g
-        saveCard(card.copy(name = name.trim()))
+        saveCard(c)
         loggedIn = true
     }
-
-    fun login(id: String, pass: String): Boolean {
-        val ok = p.getString("id", null) == id.trim().lowercase() && p.getString("pw", null) == hash(pass, p.getString("salt", "")!!)
-        if (ok) { p.edit().putBoolean("in", true).apply(); loggedIn = true }
-        return ok
+    fun setInterests(list: List<String>) {
+        interests.clear(); interests.addAll(list.distinct().take(8))
+        p.edit().putStringSet("interests", interests.toSet()).apply()
     }
-
-    fun logout() { p.edit().putBoolean("in", false).apply(); loggedIn = false }
+    /** Forgets everything that belongs to one account. */
+    fun clearContent() {
+        posts.clear(); chats.clear(); stories.clear(); peers.clear(); comments.clear(); events.clear(); saved.clear()
+        following.clear(); friends.clear(); accepted.clear(); blocked.clear(); notes.clear()
+        plan = null; unread = 0; showNearby = false; card = CardStyle()
+        val e = p.edit().putBoolean("samples", false)
+        listOf("posts", "chats", "stories", "peers", "comments", "events", "saved", "following", "friends", "accepted", "blocked", "notes",
+            "unread", "card", "showNearby", "met", "metWith", "likers", "hidden", "gone").forEach { e.remove(it) }
+        met = 0
+        e.apply()
+    }
+    /** Replaces what the server sent last time; posts made here and not yet sent stay. */
+    fun cloudPosts(fresh: List<Post>, unsent: Set<String>) {
+        val hidden = p.getStringSet("hidden", emptySet())!!
+        val keep = posts.filter { !Cloud.isCloud(it.authorId) && fresh.none { f -> f.mine == it.mine && f.id == it.id && f.authorId == it.authorId } }
+        val all = (keep + fresh.filter { "${it.authorId}:${it.id}" !in hidden }).sortedByDescending { it.id }
+        if (all != posts.toList()) { posts.clear(); posts.addAll(all); savePosts() }
+    }
+    fun isGone(id: String) = id in p.getStringSet("gone", emptySet())!!
 
     fun saveCard(c: CardStyle) { card = c; p.edit().putString("card", c.json().toString()).apply() }
     fun hasMet(name: String) = name in p.getStringSet("metWith", emptySet())!!
@@ -276,7 +296,11 @@ class Store(private val ctx: Context) {
         while (events.size > 50) events.removeAt(events.lastIndex)
         saveEvents()
     }
-    fun removeEvent(e: Event) { events.remove(e); saveEvents() }
+    fun removeEvent(e: Event) {
+        events.remove(e); saveEvents()
+        p.edit().putStringSet("gone", p.getStringSet("gone", emptySet())!! + e.id).apply()
+        if (e.mine) Cloud.ungroup(e.id)
+    }
     private fun saveEvents() {
         val a = JSONArray()
         events.forEach { a.put(JSONObject().put("id", it.id).put("n", it.title).put("o", it.online).put("w", it.where).put("h", it.host).put("m", it.mine).put("v", it.video).put("p", it.open)) }

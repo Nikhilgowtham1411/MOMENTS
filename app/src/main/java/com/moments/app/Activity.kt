@@ -12,6 +12,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 
 @Composable
 private fun Line(text: String) = Text(text, Modifier.fillMaxWidth().glass(18).padding(14.dp), color = Color.White)
@@ -45,15 +46,42 @@ fun ActivityScreen(store: Store, onBack: () -> Unit, onPerson: (String) -> Unit)
                 store.blocked.toList().forEach { n ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(store.nameOf(n), Modifier.weight(1f), color = Color.White)
-                        TextButton({ store.unblock(n) }) { Text("Unblock", color = Pop) }
+                        if (!Cloud.isCloud(n)) TextButton({ store.unblock(n) }) { Text("Unblock", color = Pop) }
                     }
                 }
                 Text("Safety", color = Color.White, fontSize = 17.sp)
                 Line("Meet in public places. Tell a friend your plan. Never share OTPs, ticket QR codes, PNR or your home address. Don't send money.")
-                BigButton("Log out", color = Panel, content = Rose) { store.logout(); Link.refresh() }
+                if (Cloud.on) Text("Signed in as @${Cloud.username()}", color = Dim)
+                BigButton("Log out", color = Panel, content = Rose) { Cloud.logout(); store.logout(); Link.refresh() }
+                if (Cloud.on) DeleteAccount(store)
             }
         }
     }
+}
+
+@Composable
+private fun DeleteAccount(store: Store) {
+    var open by remember { mutableStateOf(false) }
+    var pass by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    TextButton({ open = true }) { Text("Delete my account", color = Rose) }
+    if (open) AlertDialog(onDismissRequest = { open = false }, containerColor = Sheet, title = { Text("Delete account?") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Your posts, moments and chats are removed from the server. This cannot be undone.")
+                Field(pass, "Password", password = true) { pass = it }
+                if (error.isNotEmpty()) Text(error, color = Rose)
+            }
+        },
+        confirmButton = {
+            TextButton({
+                scope.launch {
+                    try { Cloud.deleteAccount(pass); store.logout(); Link.refresh() } catch (e: CloudError) { error = e.message.orEmpty() }
+                }
+            }) { Text("Delete", color = Rose) }
+        },
+        dismissButton = { TextButton({ open = false }) { Text("Cancel", color = Dim) } })
 }
 
 @Composable
@@ -63,7 +91,7 @@ fun PersonCard(store: Store, name: String, onBack: () -> Unit, onChat: (String) 
         TopBar("Moments ID", onBack) {
             if (s != null) {
                 TextButton({ store.toggleFollow(name) }) { Text(if (name in store.following) "Following" else "Follow", color = Pop) }
-                TextButton({ if (name in store.accepted) onChat(name) else Link.ask(name, "hi") }, enabled = name in store.accepted || (name in Link.online && name !in Link.asked)) {
+                TextButton({ if (name in store.accepted) onChat(name) else Link.ask(name, "hi") }, enabled = name in store.accepted || (Link.reachable(name) && name !in Link.asked)) {
                     Text(if (name in Link.asked) "Asked…" else if (name in store.accepted) "Chat" else "Say hi", color = Pop)
                 }
             }

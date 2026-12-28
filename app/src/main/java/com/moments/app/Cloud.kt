@@ -1,0 +1,418 @@
+package com.moments.app
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.webkit.WebStorage
+import androidx.compose.runtime.*
+import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.PBEKeySpec
+
+class CloudError(message: String, val status: Int = 0) : Exception(message)
+
+/**
+ * The online side: accounts, posts, moments, chat and finding people, through the Moments server.
+ * People from the server have ids that start with "c_"; ids of phones met over Nearby never do.
+ */
+object Cloud {
+    private const val BASE = "https://moments-api.maraiah-studio.workers.dev/"
+    private lateinit var app: Context
+    private lateinit var store: Store
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val syncing = Mutex()
+    private val sending = Mutex()
+    private val prefs by lazy { app.getSharedPreferences("cloud", Context.MODE_PRIVATE) }
+
+    var on by mutableStateOf(false); private set
+    /** The last thing that went wrong, shown on the feed. */
+    var problem by mutableStateOf("")
+    private var token = ""
+    private var me = 0L
+
+    fun attach(ctx: Context, s: Store) {
+        app = ctx; store = s
+        token = prefs.getString("token", "")!!
+        me = prefs.getLong("me", 0)
+        on = token.isNotEmpty()
+    }
+
+    fun isCloud(id: String) = id.startsWith("c_")
+    private fun num(id: String) = id.removePrefix("c_").toLongOrNull() ?: 0L
+
+    private fun http(path: String, body: ByteArray?, type: String): ByteArray {
+        val c = URL(BASE + path).openConnection() as HttpURLConnection
+        try {
+            c.connectTimeout = 12_000; c.readTimeout = 20_000
+            if (token.isNotEmpty()) c.setRequestProperty("authorization", "Bearer $token")
+            if (body != null) {
+                c.requestMethod = "POST"; c.doOutput = true
+                c.setRequestProperty("content-type", type)
+                c.setFixedLengthStreamingMode(body.size)
+                c.outputStream.use { it.write(body) }
+            }
+            val code = c.responseCode
+            if (code !in 200..299) {
+                val text = c.errorStream?.use { it.readBytes().decodeToString() }.orEmpty()
+                throw CloudError(runCatching { JSONObject(text).getString("error") }.getOrDefault("Server error $code"), code)
+            }
+            return c.inputStream.use { it.readBytes() }
+        } finally { c.disconnect() }
+    }
+
+    private suspend fun call(path: String, body: JSONObject = JSONObject()): JSONObject = withContext(Dispatchers.IO) {
+        try { JSONObject(http(path, body.toString().toByteArray(), "application/json").decodeToString()) }
+        catch (e: java.io.IOException) { throw CloudError("No internet connection") }
+    }
+
+    /** Runs something in the background and remembers why it failed. */
+    private fun go(block: suspend () -> Unit) {
+        if (!on) return
+        scope.launch {
+            try { block() } catch (e: CancellationException) { throw e } catch (e: Exception) { problem = e.message ?: "Something went wrong" }
+        }
+    }
+
+    // ---------- account ----------
+
+    /** The password is stretched on the phone; the server never sees it as typed. */
+    private suspend fun stretch(user: String, pass: String) = withContext(Dispatchers.Default) {
+        SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(PBEKeySpec(pass.toCharArray(), "moments:$user".toByteArray(), 120_000, 256))
+            .encoded.joinToString("") { "%02x".format(it) }
+    }
+
+    suspend fun register(user: String, pass: String, name: String, gender: String) {
+        val u = user.trim().lowercase()
+        enter(call("register", JSONObject().put("username", u).put("pass", stretch(u, pass)).put("name", name.trim()).put("gender", gender).put("adult", true)))
+    }
+
+    suspend fun login(user: String, pass: String) {
+        val u = user.trim().lowercase()
+        enter(call("login", JSONObject().put("username", u).put("pass", stretch(u, pass))))
+    }
+
+    private suspend fun enter(reply: JSONObject) {
+        val who = reply.getJSONObject("me")
+        val id = who.getLong("id")
+        // A different account must not see what the last one left on this phone.
+        if (prefs.getLong("last", 0) != id) { store.clearContent(); WebStorage.getInstance().deleteAllData() }
+        token = reply.getString("token"); me = id
+        prefs.edit().clear().putString("token", token).putLong("me", id).putLong("last", id).putString("user", who.getString("username")).apply()
+        var card = CardStyle(name = who.getString("name"))
+        val tags = who.optString("tags")
+        if (tags.isNotEmpty()) store.setInterests(tags.split(",").map { it.trim() }.filter { it.isNotEmpty() })
+        val colors = who.optString("c").split(",").mapNotNull { it.toLongOrNull() }
+        if (colors.size == 3) card = card.copy(bgColors = colors)
+        val photo = who.optString("photo")
+        if (photo.isNotEmpty()) card = card.copy(photo = runCatching { media(photo) }.getOrDefault(""))
+        store.signIn(card, who.optString("g"))
+        // What the server already has counts as sent, so it is not overwritten with blanks.
+        prefs.edit().putString("sent", signature()).putString("sentPath", card.photo).putString("sentPhoto", photo).apply()
+        on = true; problem = ""
+    }
+
+    fun username() = if (on) prefs.getString("user", "")!! else ""
+
+    fun logout() {
+        if (!on) return
+        val old = token
+        on = false; token = ""
+        prefs.edit().remove("token").apply()
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                val c = URL(BASE + "logout").openConnection() as HttpURLConnection
+                c.requestMethod = "POST"; c.setRequestProperty("authorization", "Bearer $old"); c.responseCode; c.disconnect()
+            }
+        }
+    }
+
+    suspend fun deleteAccount(pass: String) {
+        val u = username()
+        call("delete", JSONObject().put("pass", stretch(u, pass)))
+        on = false; token = ""
+        prefs.edit().clear().apply()
+        store.clearContent(); WebStorage.getInstance().deleteAllData()
+    }
+
+    // ---------- files ----------
+
+    private suspend fun media(id: String): String = withContext(Dispatchers.IO) {
+        if (!id.matches(Regex("[0-9a-f]{32}"))) return@withContext ""
+        val f = File(app.filesDir, "c$id")
+        if (!f.exists()) {
+            val part = File(app.filesDir, "c$id.part")
+            part.writeBytes(http("media/$id", null, ""))
+            part.renameTo(f)
+        }
+        f.absolutePath
+    }
+
+    private suspend fun upload(data: ByteArray, type: String): String = withContext(Dispatchers.IO) {
+        JSONObject(http("media", data, type).decodeToString()).getString("id")
+    }
+
+    private suspend fun photo(path: String, max: Int): String {
+        val data = withContext(Dispatchers.IO) {
+            val bitmap = loadBitmap(path, max) ?: return@withContext null
+            var quality = 76
+            var out: ByteArray
+            do {
+                out = ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.JPEG, quality, it) }.toByteArray()
+                quality -= 12
+            } while (out.size > 350_000 && quality > 30)
+            out
+        } ?: return ""
+        return upload(data, "image/jpeg")
+    }
+
+    /** Songs up to 1.4 MB travel with a moment. */
+    private suspend fun song(path: String): String {
+        val f = File(path)
+        if (path.isEmpty() || f.length() !in 16..1_400_000L) return ""
+        val data = withContext(Dispatchers.IO) { f.readBytes() }
+        val head = String(data, 0, 12, Charsets.ISO_8859_1)
+        val type = when {
+            head.startsWith("RIFF") -> "audio/wav"
+            head.startsWith("OggS") -> "audio/ogg"
+            head.substring(4, 8) == "ftyp" -> "audio/mp4"
+            else -> "audio/mpeg"
+        }
+        return upload(data, type)
+    }
+
+    // ---------- my posts, moments, groups ----------
+
+    private fun waiting() = prefs.getStringSet("unsent", emptySet())!!
+
+    fun push(p: Post) {
+        if (!on) return
+        prefs.edit().putStringSet("unsent", waiting() + "${p.id}").apply()
+        go { flush() }
+    }
+
+    /** Sends posts that have not reached the server yet. */
+    private suspend fun flush() = sending.withLock {
+        for (key in waiting().toList()) {
+            val p = store.posts.firstOrNull { it.mine && "${it.id}" == key }
+            if (p != null) {
+                try {
+                    val files = p.photo.split("|").filter { it.isNotEmpty() }.take(3).map { photo(it, 1080) }.filter { it.isNotEmpty() }
+                    call("post", JSONObject().put("id", p.id).put("text", p.text).put("link", p.link).put("media", JSONArray(files)))
+                } catch (e: CloudError) {
+                    // Refused posts are dropped; anything else is tried again later.
+                    if (e.status != 400) throw e
+                    problem = e.message.orEmpty()
+                }
+            }
+            prefs.edit().putStringSet("unsent", waiting() - key).apply()
+        }
+    }
+
+    fun unpost(id: Long) {
+        prefs.edit().putStringSet("unsent", if (on) waiting() - "$id" else emptySet()).apply()
+        go { call("unpost", JSONObject().put("id", id)) }
+    }
+
+    fun story(s: Story) = go {
+        val picture = photo(s.photo, 1080)
+        val sound = song(s.song)
+        call("story", JSONObject().put("id", s.id).put("photo", picture).put("song", sound).put("filter", s.filter))
+        if (s.song.isNotEmpty() && sound.isEmpty()) problem = "Song is over 1.4 MB, so others will not hear it."
+    }
+
+    fun group(e: Event) = go { call("group", JSONObject().put("id", e.id).put("title", e.title).put("online", e.online).put("video", e.video).put("place", e.where)) }
+    fun ungroup(id: String) = go { call("ungroup", JSONObject().put("id", id)) }
+
+    fun like(to: String, id: Long, yes: Boolean) = go { call("like", JSONObject().put("owner", num(to)).put("id", id).put("on", yes)) }
+
+    fun comment(p: Post, text: String) = go {
+        call("comment", JSONObject().put("owner", if (p.mine) me else num(p.authorId)).put("id", p.id).put("text", text))
+    }
+
+    // ---------- people and chat ----------
+
+    fun follow(id: String, yes: Boolean) = go { call("follow", JSONObject().put("to", num(id)).put("on", yes)) }
+
+    fun ask(id: String, kind: String) = go {
+        if (id !in Link.asked) Link.asked.add(id)
+        try { call("ask", JSONObject().put("to", num(id)).put("kind", kind)) } catch (e: Exception) { Link.asked.remove(id); throw e }
+        sync()
+    }
+
+    fun answer(id: String, yes: Boolean) = go {
+        call("answer", JSONObject().put("to", num(id)).put("ok", yes))
+        if (yes) { store.accept(id); Link.openNow = id }
+    }
+
+    fun friend(id: String) = go { call("friend", JSONObject().put("to", num(id))); sync() }
+
+    fun message(to: String, text: String, picture: String, link: String) = go {
+        val file = if (picture.isEmpty()) "" else photo(picture, 900)
+        val at = System.currentTimeMillis()
+        call("message", JSONObject().put("to", num(to)).put("text", text).put("link", link).put("media", file))
+        store.send(to, Msg(true, text, at, photo = picture, link = link))
+    }
+
+    fun block(id: String) = go {
+        call("report", JSONObject().put("to", num(id)).put("reason", "blocked from chat"))
+        call("block", JSONObject().put("to", num(id)))
+    }
+
+    fun report(p: Post) = go { call("report", JSONObject().put("to", num(p.authorId)).put("id", p.id).put("reason", "post")) }
+
+    private suspend fun person(o: JSONObject): Person {
+        val id = "c_${o.getLong("id")}"
+        val picture = o.optString("photo")
+        val path = if (picture.isEmpty()) "" else runCatching { media(picture) }.getOrDefault("")
+        val colors = o.optString("c").split(",").mapNotNull { it.toLongOrNull() }
+        val card = JSONObject().put("name", o.optString("name")).put("g", o.optString("g")).put("tags", o.optString("tags"))
+            .put("vibe", o.optString("vibe")).put("photo", path).put("full", o.optBoolean("full"))
+        if (colors.size == 3) card.put("c", JSONArray(colors))
+        return store.personFrom(id, card).also { store.putPeer(it) }
+    }
+
+    private suspend fun people(a: JSONArray): List<Person> = List(a.length()) { person(a.getJSONObject(it)) }.filter { it.id !in store.blocked }
+
+    suspend fun search(word: String, tags: List<String> = emptyList()): List<Person> =
+        people(call("search", JSONObject().put("q", word).put("tags", JSONArray(tags))).getJSONArray("people"))
+
+    suspend fun nearby(km: Int): List<Person> = people(call("nearby", JSONObject().put("km", km)).getJSONArray("people"))
+
+    /** Makes sure the server knows whether to show me. */
+    suspend fun publish() = pushProfile()
+
+    suspend fun location(lat: Double, lon: Double) {
+        pushProfile()
+        call("location", JSONObject().put("lat", lat).put("lon", lon))
+    }
+
+    // ---------- keeping up to date ----------
+
+    private fun signature() = store.card.let { c ->
+        listOf(c.name, store.interests.joinToString(","), c.vibe, c.bgColors.joinToString(","), c.photo, store.fullCard, store.ttl, store.showNearby).joinToString("\u0001")
+    }
+
+    private suspend fun pushProfile() {
+        val now = signature()
+        if (prefs.getString("sent", "") == now) return
+        val c = store.card
+        var file = prefs.getString("sentPhoto", "")!!
+        if (prefs.getString("sentPath", "") != c.photo) file = if (c.photo.isEmpty()) "" else photo(c.photo, 320)
+        prefs.edit().putString("sentPhoto", file).putString("sentPath", c.photo).apply()
+        call("profile", JSONObject().put("name", c.name).put("tags", store.interests.joinToString(",")).put("vibe", c.vibe)
+            .put("c", c.bgColors.joinToString(",")).put("photo", file).put("full", store.fullCard).put("ttl", store.ttl).put("visible", store.showNearby))
+        prefs.edit().putString("sent", now).apply()
+    }
+
+    /** Chat requests and new messages. */
+    suspend fun sync() = syncing.withLock {
+        if (!on) return@withLock
+        var since = prefs.getLong("since", 0)
+        val reply = call("sync", JSONObject().put("since", since))
+        people(reply.getJSONArray("people"))
+        val links = reply.getJSONArray("links")
+        for (i in 0 until links.length()) {
+            val l = links.getJSONObject(i)
+            val id = "c_${l.getLong("with")}"
+            if (id in store.blocked) continue
+            when (l.getInt("state")) {
+                0 -> if (l.getBoolean("mine")) { if (id !in Link.asked) Link.asked.add(id) }
+                    else if (Link.incoming.none { it.id == id }) { Link.incoming.add(Ask(id, l.getString("kind"))); store.notify("${store.nameOf(id)} wants to chat") }
+                1 -> {
+                    Link.incoming.removeAll { it.id == id }
+                    if (id !in store.accepted) {
+                        store.accept(id)
+                        if (Link.asked.remove(id)) { Link.openNow = id; store.notify("${store.nameOf(id)} accepted") }
+                    }
+                    Link.asked.remove(id)
+                    val mine = l.getBoolean("friendMe"); val theirs = l.getBoolean("friendThem")
+                    if (mine && theirs) { Link.friendAsked.remove(id); Link.friendWaiting.remove(id); store.addFriend(id) }
+                    else if (mine) { if (id !in Link.friendAsked) Link.friendAsked.add(id) }
+                    else if (theirs && id !in Link.friendWaiting) { Link.friendWaiting.add(id); store.notify("${store.nameOf(id)} sent a friend request") }
+                }
+                else -> Link.asked.remove(id)
+            }
+        }
+        val messages = reply.getJSONArray("messages")
+        for (i in 0 until messages.length()) {
+            val m = messages.getJSONObject(i)
+            val id = "c_${m.getLong("sender")}"
+            val file = m.optString("media")
+            val picture = if (file.isEmpty()) "" else runCatching { media(file) }.getOrDefault("")
+            store.send(id, Msg(false, m.getString("text"), m.getLong("at"), photo = picture, link = m.optString("link")))
+            if (Link.reading != id) store.notify("New message from ${store.nameOf(id)}")
+            since = m.getLong("id")
+            prefs.edit().putLong("since", since).apply()
+        }
+    }
+
+    /** Posts, comments, moments and public groups. */
+    suspend fun refresh() {
+        if (!on) return
+        pushProfile()
+        flush()
+        val reply = call("feed")
+        val posts = reply.getJSONArray("posts")
+        val fresh = ArrayList<Post>()
+        for (i in 0 until posts.length()) {
+            val o = posts.getJSONObject(i)
+            val owner = o.getLong("uid")
+            val id = o.getLong("cid")
+            val old = if (owner == me) store.posts.firstOrNull { it.mine && it.id == id } else null
+            val files = old?.photo ?: o.optString("media").split(",").filter { it.isNotEmpty() }.mapNotNull { runCatching { media(it) }.getOrNull() }.joinToString("|")
+            fresh.add(Post(id, o.getString("name"), o.getString("text"), files, o.getInt("likes"), o.getInt("liked") == 1, owner == me,
+                if (owner == me) "" else "c_$owner", o.optString("link")))
+        }
+        store.cloudPosts(fresh.filter { it.authorId !in store.blocked }, waiting())
+        val comments = reply.getJSONArray("comments")
+        val lists = HashMap<String, MutableList<Comment>>()
+        for (i in 0 until comments.length()) {
+            val o = comments.getJSONObject(i)
+            val owner = o.getLong("owner")
+            val key = "${if (owner == me) "me" else "c_$owner"}:${o.getLong("cid")}"
+            lists.getOrPut(key) { mutableListOf() }.add(Comment(o.getString("name"), o.getString("text")))
+        }
+        lists.forEach { (k, v) -> if (store.comments[k] != v.takeLast(30)) store.setComments(k, v) }
+        val stories = reply.getJSONArray("stories")
+        for (i in stories.length() - 1 downTo 0) {
+            val o = stories.getJSONObject(i)
+            val author = "c_${o.getLong("uid")}"
+            val id = o.getLong("cid")
+            if (author in store.blocked || store.stories.any { it.id == id && it.authorId == author }) continue
+            val picture = runCatching { media(o.getString("photo")) }.getOrDefault("")
+            val sound = o.optString("song").let { if (it.isEmpty()) "" else runCatching { media(it) }.getOrDefault("") }
+            if (picture.isNotEmpty()) store.addStory(Story(id, author, o.getString("name"), picture, sound, filter = o.getInt("filter")))
+        }
+        val groups = reply.getJSONArray("groups")
+        for (i in groups.length() - 1 downTo 0) {
+            val o = groups.getJSONObject(i)
+            if ("c_${o.getLong("uid")}" !in store.blocked && !store.isGone(o.getString("id")))
+                store.addEvent(Event(o.getString("id"), o.getString("title"), o.getInt("online") == 1, o.getString("place"), o.getString("name"), video = o.getInt("video") == 1))
+        }
+    }
+
+    /** Runs while the app is on screen. */
+    suspend fun keepUp() {
+        var tick = 0
+        while (true) {
+            if (on && Link.inFront) {
+                try {
+                    sync()
+                    if (tick % 4 == 0 || Link.reading == null && tick % 3 == 0) refresh()
+                    problem = ""
+                } catch (e: CancellationException) { throw e }
+                catch (e: CloudError) { if (e.status == 401) { logout(); store.logout() } else problem = e.message.orEmpty() }
+                catch (e: Exception) { problem = e.message ?: "Something went wrong" }
+                tick++
+            }
+            delay(if (Link.reading?.let(::isCloud) == true) 3_000 else 8_000)
+        }
+    }
+}
