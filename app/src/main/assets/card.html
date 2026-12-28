@@ -254,7 +254,7 @@ function defaultState(){
  const vibe=Q.get('vibe')||'Here for good moments.',tags=(Q.get('tags')||'Movies,Music,Travel').split(',').slice(0,3);
  const c1=Q.get('c1')||'#1c0b26',c2=Q.get('c2')||'#6e1f45',c3=Q.get('c3')||'#ff8c6b';
  const els=[
- mk('image',{x:19,y:14,w:160,h:160,style:{bw:3,bc:'#ff9b78',shadow:34,sc:'#ff7a50'},content:{src:(window.MomentsPeer&&MomentsPeer.photo())||AVATAR,frame:'circle'}}),
+ mk('image',{x:19,y:14,w:160,h:160,style:{bw:3,bc:'#ff9b78',shadow:34,sc:'#ff7a50'},content:{src:(window.MomentsPeer&&MomentsPeer.photo())||(NATIVE&&NATIVE.photo&&NATIVE.photo())||AVATAR,frame:'circle'}}),
  mk('badge',{x:30,y:6,scale:.78,rot:-8,content:{text:'New on Moments',icon:'✨'}}),
  mk('text',{x:188,y:36,w:186,h:92,style:{font:'Playfair Display',size:34,weight:500,color:'#fbeee6',lh:1.1},content:{text:MYNAME}}),
  mk('music',{x:208,y:134,scale:.66}),
@@ -569,7 +569,7 @@ sheet.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(!b)
 function init(){const o=WHO?null:loadSaved();state=o?{canvas:o.canvas,elements:o.elements,sections:o.sections||defaultState().sections}:defaultState();
  savedSnap=o?snapshot():'';hist=[snapshot()];hi=0;layout();applyCanvas();renderAll();renderHeader();renderBottom();renderSections();renderFloat();buildOverlay();updateDirty();
  const ph=state.sections.findIndex(x=>x.kind==='photos');if(ph>=0&&myPosts().length){activeSec=ph;renderSections()}
- setMode('view');syncNative();
+ setMode('view');if(o)syncNative();
  if(window.ResizeObserver)new ResizeObserver(()=>{layout();updateOverlay()}).observe(scroll);window.addEventListener('resize',()=>{layout();updateOverlay()});
  if(document.fonts&&document.fonts.ready)document.fonts.ready.then(()=>{renderAll()});
  }

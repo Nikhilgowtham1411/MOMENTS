@@ -102,9 +102,11 @@ object Cloud {
         val who = reply.getJSONObject("me")
         val id = who.getLong("id")
         // A different account must not see what the last one left on this phone.
-        if (prefs.getLong("last", 0) != id) { store.clearContent(); WebStorage.getInstance().deleteAllData() }
+        val same = prefs.getLong("last", 0) == id
+        val since = if (same) prefs.getLong("since", 0) else 0
+        if (!same) { store.clearContent(); WebStorage.getInstance().deleteAllData() }
         token = reply.getString("token"); me = id
-        prefs.edit().clear().putString("token", token).putLong("me", id).putLong("last", id).putString("user", who.getString("username")).apply()
+        prefs.edit().clear().putString("token", token).putLong("me", id).putLong("last", id).putLong("since", since).putString("user", who.getString("username")).apply()
         var card = CardStyle(name = who.getString("name"))
         val tags = who.optString("tags")
         if (tags.isNotEmpty()) store.setInterests(tags.split(",").map { it.trim() }.filter { it.isNotEmpty() })
@@ -371,6 +373,7 @@ object Cloud {
                 if (owner == me) "" else "c_$owner", o.optString("link")))
         }
         store.cloudPosts(fresh.filter { it.authorId !in store.blocked }, waiting())
+        for (p in fresh.filter { !it.mine && it.authorId !in store.peers }.distinctBy { it.authorId }.take(5)) runCatching { search(p.author) }
         val comments = reply.getJSONArray("comments")
         val lists = HashMap<String, MutableList<Comment>>()
         for (i in 0 until comments.length()) {

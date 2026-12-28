@@ -42,6 +42,7 @@ fun CardWeb(store: Store, who: Person?, onCreate: () -> Unit = {}, onActivity: (
     val url = remember {
         val b = Uri.parse("https://appassets.androidplatform.net/assets/card.html").buildUpon()
         if (who == null) b.appendQueryParameter("name", store.card.name)
+            .appendQueryParameter("c1", hex(store.card.bgColors[0])).appendQueryParameter("c2", hex(store.card.bgColors[1])).appendQueryParameter("c3", hex(store.card.bgColors[2]))
             .appendQueryParameter("following", "${store.following.size}").appendQueryParameter("met", "${store.met}")
         else b.appendQueryParameter("who", who.name).appendQueryParameter("name", who.name).appendQueryParameter("vibe", who.card.vibe).appendQueryParameter("tags", who.card.tags)
             .appendQueryParameter("c1", hex(who.card.bgColors[0])).appendQueryParameter("c2", hex(who.card.bgColors[1])).appendQueryParameter("c3", hex(who.card.bgColors[2]))
@@ -85,6 +86,9 @@ fun CardWeb(store: Store, who: Person?, onCreate: () -> Unit = {}, onActivity: (
                     }
                 }
                 @JavascriptInterface fun posts(): String = thumbs(store.posts.toList().filter { it.mine })
+                @JavascriptInterface fun photo(): String = runCatching {
+                    "data:image/jpeg;base64," + Base64.encodeToString(java.io.File(store.card.photo).readBytes(), Base64.NO_WRAP)
+                }.getOrDefault("")
                 @JavascriptInterface fun rename(name: String) {
                     post { val n = name.trim().take(24); if (n.isNotEmpty() && n != store.card.name) { store.saveCard(store.card.copy(name = n)); Link.hello() } }
                 }

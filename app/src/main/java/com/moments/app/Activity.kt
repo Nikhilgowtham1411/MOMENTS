@@ -86,17 +86,24 @@ private fun DeleteAccount(store: Store) {
 
 @Composable
 fun PersonCard(store: Store, name: String, onBack: () -> Unit, onChat: (String) -> Unit) {
-    val s = store.peers[name]?.takeIf { it.id !in store.blocked && (it.openCard || it.id in store.friends) }
+    val known = store.peers[name]?.takeIf { it.id !in store.blocked }
+    val s = known?.takeIf { it.openCard || it.id in store.friends }
     Column(Modifier.fillMaxSize()) {
         TopBar("Moments ID", onBack) {
-            if (s != null) {
+            if (known != null) {
                 TextButton({ store.toggleFollow(name) }) { Text(if (name in store.following) "Following" else "Follow", color = Pop) }
                 TextButton({ if (name in store.accepted) onChat(name) else Link.ask(name, "hi") }, enabled = name in store.accepted || (Link.reachable(name) && name !in Link.asked)) {
                     Text(if (name in Link.asked) "Asked…" else if (name in store.accepted) "Chat" else "Say hi", color = Pop)
                 }
             }
         }
-        if (s == null) Text("This card is not available.", Modifier.padding(16.dp), color = Dim)
+        if (s == null && known != null) Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Avatar(known.card, 96)
+            Text(known.name, color = Color.White, fontSize = 20.sp)
+            Text(known.interests.joinToString(" • "), color = Dim)
+            Text("Full card opens after you become friends.", color = Dim)
+        }
+        else if (s == null) Text("This card is not available.", Modifier.padding(16.dp), color = Dim)
         else Box(Modifier.weight(1f)) { CardWeb(store, s) {} }
     }
 }
