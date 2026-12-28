@@ -143,6 +143,7 @@ class Store(private val ctx: Context) {
 
     fun notify(text: String) {
         notes.add(0, text)
+        if (!Link.inFront) Notes.show(ctx, text)
         while (notes.size > 50) notes.removeAt(notes.lastIndex)
         unread++
         p.edit().putString("notes", JSONArray(notes.toList()).toString()).putInt("unread", unread).apply()

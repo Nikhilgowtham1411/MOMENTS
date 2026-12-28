@@ -38,9 +38,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val bars = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         enableEdgeToEdge(bars, bars)
-        val store = Store(applicationContext)
-        Link.attach(applicationContext, store)
-        Cloud.attach(applicationContext, store)
+        val store = Shared.store(applicationContext)
+        Notes.schedule(applicationContext)
         Updates.schedule(applicationContext)
         if (savedInstanceState == null) Inbox.read(this, intent, store)
         setContent {

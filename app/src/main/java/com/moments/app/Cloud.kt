@@ -313,6 +313,13 @@ object Cloud {
         prefs.edit().putString("sent", now).apply()
     }
 
+    private fun once(key: String, text: String) {
+        val told = prefs.getStringSet("told", emptySet())!!
+        if (key in told) return
+        prefs.edit().putStringSet("told", told + key).apply()
+        store.notify(text)
+    }
+
     /** Chat requests and new messages. */
     suspend fun sync() = syncing.withLock {
         if (!on) return@withLock
@@ -326,18 +333,19 @@ object Cloud {
             if (id in store.blocked) continue
             when (l.getInt("state")) {
                 0 -> if (l.getBoolean("mine")) { if (id !in Link.asked) Link.asked.add(id) }
-                    else if (Link.incoming.none { it.id == id }) { Link.incoming.add(Ask(id, l.getString("kind"))); store.notify("${store.nameOf(id)} wants to chat") }
+                    else if (Link.incoming.none { it.id == id }) { Link.incoming.add(Ask(id, l.getString("kind"))); once("ask$id", "${store.nameOf(id)} wants to chat") }
                 1 -> {
                     Link.incoming.removeAll { it.id == id }
                     if (id !in store.accepted) {
                         store.accept(id)
-                        if (Link.asked.remove(id)) { Link.openNow = id; store.notify("${store.nameOf(id)} accepted") }
+                        if (Link.asked.remove(id)) Link.openNow = id
+                        if (l.getBoolean("mine")) once("ok$id", "${store.nameOf(id)} accepted your request")
                     }
                     Link.asked.remove(id)
                     val mine = l.getBoolean("friendMe"); val theirs = l.getBoolean("friendThem")
                     if (mine && theirs) { Link.friendAsked.remove(id); Link.friendWaiting.remove(id); store.addFriend(id) }
                     else if (mine) { if (id !in Link.friendAsked) Link.friendAsked.add(id) }
-                    else if (theirs && id !in Link.friendWaiting) { Link.friendWaiting.add(id); store.notify("${store.nameOf(id)} sent a friend request") }
+                    else if (theirs && id !in Link.friendWaiting) { Link.friendWaiting.add(id); once("friend$id", "${store.nameOf(id)} sent a friend request") }
                 }
                 else -> Link.asked.remove(id)
             }
@@ -349,7 +357,7 @@ object Cloud {
             val file = m.optString("media")
             val picture = if (file.isEmpty()) "" else runCatching { media(file) }.getOrDefault("")
             store.send(id, Msg(false, m.getString("text"), m.getLong("at"), photo = picture, link = m.optString("link")))
-            if (Link.reading != id) store.notify("New message from ${store.nameOf(id)}")
+            if (Link.reading != id || !Link.inFront) store.notify("New message from ${store.nameOf(id)}")
             since = m.getLong("id")
             prefs.edit().putLong("since", since).apply()
         }
@@ -368,6 +376,7 @@ object Cloud {
             val owner = o.getLong("uid")
             val id = o.getLong("cid")
             val old = if (owner == me) store.posts.firstOrNull { it.mine && it.id == id } else null
+            if (old != null && o.getInt("likes") > old.likes) store.notify(if (o.getInt("likes") == 1) "Someone liked your post" else "Your post has ${o.getInt("likes")} likes")
             val files = old?.photo ?: o.optString("media").split(",").filter { it.isNotEmpty() }.mapNotNull { runCatching { media(it) }.getOrNull() }.joinToString("|")
             fresh.add(Post(id, o.getString("name"), o.getString("text"), files, o.getInt("likes"), o.getInt("liked") == 1, owner == me,
                 if (owner == me) "" else "c_$owner", o.optString("link")))
@@ -382,7 +391,12 @@ object Cloud {
             val key = "${if (owner == me) "me" else "c_$owner"}:${o.getLong("cid")}"
             lists.getOrPut(key) { mutableListOf() }.add(Comment(o.getString("name"), o.getString("text")))
         }
-        lists.forEach { (k, v) -> if (store.comments[k] != v.takeLast(30)) store.setComments(k, v) }
+        lists.forEach { (k, v) ->
+            if (store.comments[k] == v.takeLast(30)) return@forEach
+            if (k.startsWith("me:") && store.posts.any { it.mine && "me:${it.id}" == k })
+                (v - store.comments[k].orEmpty().toSet()).filter { it.name != store.card.name }.takeLast(3).forEach { store.notify("${it.name} commented: ${it.text.take(60)}") }
+            store.setComments(k, v)
+        }
         val stories = reply.getJSONArray("stories")
         for (i in stories.length() - 1 downTo 0) {
             val o = stories.getJSONObject(i)
@@ -404,8 +418,11 @@ object Cloud {
     /** Runs while the app is on screen. */
     suspend fun keepUp() {
         var tick = 0
+        var seen = System.currentTimeMillis()
         while (true) {
-            if (on && Link.inFront) {
+            if (Link.inFront) seen = System.currentTimeMillis()
+            // For ten minutes after leaving, so replies still arrive as notifications quickly.
+            if (on && System.currentTimeMillis() - seen < 600_000) {
                 try {
                     sync()
                     if (tick % 4 == 0 || Link.reading == null && tick % 3 == 0) refresh()
@@ -415,7 +432,7 @@ object Cloud {
                 catch (e: Exception) { problem = e.message ?: "Something went wrong" }
                 tick++
             }
-            delay(if (Link.reading?.let(::isCloud) == true) 3_000 else 8_000)
+            delay(if (!Link.inFront) 30_000 else if (Link.reading?.let(::isCloud) == true) 3_000 else 8_000)
         }
     }
 }
