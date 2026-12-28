@@ -33,6 +33,8 @@ private fun DrawScope.paper(w: Float) {
 object Rocket {
     /** Goes up by one every time a request is sent. */
     var launches by mutableStateOf(0)
+    /** Goes up each time the app is opened, so that waiting requests fly in again. */
+    var opens by mutableStateOf(0)
 }
 
 /** The plane that takes off when a request is sent. */
@@ -42,7 +44,7 @@ fun LaunchLayer() {
     val now = Rocket.launches
     if (now == seen) return
     val t by rememberClock(now)
-    val q = (t / 1100f).coerceAtMost(1f)
+    val q = (t / 1800f).coerceAtMost(1f)
     Canvas(Modifier.fillMaxSize()) {
         val e = q * q
         for (i in 1..10) {
@@ -51,7 +53,7 @@ fun LaunchLayer() {
                 androidx.compose.ui.geometry.Offset(size.width * (0.3f + 0.9f * b * b), size.height * (0.72f - 0.55f * b * b)))
         }
         translate(size.width * (0.3f + 0.9f * e), size.height * (0.72f - 0.55f * e)) {
-            rotate(-32f, androidx.compose.ui.geometry.Offset.Zero) { paper(74.dp.toPx()) }
+            rotate(-32f, androidx.compose.ui.geometry.Offset.Zero) { paper(110.dp.toPx()) }
         }
     }
     if (q >= 1f) seen = now
@@ -66,17 +68,18 @@ fun BoxScope.RequestRocket(store: Store, onPerson: (String) -> Unit) {
     var list by remember { mutableStateOf(false) }
     var picked by remember { mutableStateOf<Ask?>(null) }
     if (waiting.isNotEmpty()) {
-        val t by rememberClock()
-        val arrive = (t / 900f).coerceAtMost(1f).let { 1f - (1f - it) * (1f - it) }
+        val t by rememberClock(Rocket.opens)
+        val arrive = (t / 1700f).coerceAtMost(1f).let { 1f - (1f - it) * (1f - it) }
         // A short shake every couple of seconds.
         val beat = t % 2200
         val shake = if (arrive >= 1f && beat < 600) sin(beat / 600f * 25f) * 9f * (1f - beat / 600f) else 0f
         Box(Modifier.align(Alignment.BottomEnd).padding(end = 10.dp, bottom = 18.dp)
-            .offset(x = (-300 * (1 - arrive)).dp, y = (220 * (1 - arrive)).dp + (sin(t / 500f) * 3f).dp)
+            // Swoops in from the far side with a loop on the way.
+            .offset(x = (-330 * (1 - arrive)).dp + (sin(arrive * 6.283f) * 40f).dp, y = (-260 * (1 - arrive)).dp + (sin(arrive * 9.42f) * 70f * (1 - arrive)).dp + (sin(t / 500f) * 3f).dp)
             .size(78.dp).clip(CircleShape).background(Brush.radialGradient(listOf(Color(0xCC8E2C63), Color(0x99200A1C))))
             .clickable { list = true }, contentAlignment = Alignment.Center) {
             Canvas(Modifier.size(52.dp)) {
-                translate(center.x, center.y) { rotate(-28f + shake, androidx.compose.ui.geometry.Offset.Zero) { paper(size.width) } }
+                translate(center.x, center.y) { rotate(if (arrive < 1f) 20f + sin(arrive * 12f) * 35f else -28f + shake, androidx.compose.ui.geometry.Offset.Zero) { paper(size.width) } }
             }
             Text("${waiting.size}", Modifier.align(Alignment.TopEnd).padding(6.dp).clip(CircleShape).background(Pop).padding(horizontal = 6.dp), color = Ink, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         }
@@ -131,4 +134,15 @@ fun SilencedList(store: Store) {
             TextButton({ store.silence(id, false) }) { Text("Remove", color = Pop) }
         }
     }
+}
+
+/** "Unfriend" with one confirmation. */
+@Composable
+fun UnfriendButton(store: Store, id: String, after: () -> Unit) {
+    var sure by remember { mutableStateOf(false) }
+    TextButton({ sure = true }) { Text("Unfriend", color = Rose) }
+    if (sure) AlertDialog(onDismissRequest = { sure = false }, containerColor = Sheet, title = { Text("Unfriend ${store.nameOf(id)}?") },
+        text = { Text("The chat is removed from both phones. You can send a request again later.") },
+        confirmButton = { TextButton({ sure = false; Link.unfriend(id); after() }) { Text("Unfriend", color = Rose) } },
+        dismissButton = { TextButton({ sure = false }) { Text("Cancel", color = Dim) } })
 }

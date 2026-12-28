@@ -112,7 +112,6 @@ fun Nearby(store: Store, onActivity: () -> Unit, onPerson: (String) -> Unit, onC
         people.forEach { p -> ShortCard(store, p) { picked = p } }
         }
     }
-    RequestRocket(store, onPerson)
     }
 
     if (settings) AlertDialog(onDismissRequest = { settings = false }, containerColor = Sheet,

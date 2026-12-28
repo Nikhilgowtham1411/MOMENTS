@@ -74,6 +74,20 @@ const api = {
     const r = await q(env, "SELECT url,title FROM songs WHERE uid=?", Number(b.of) || me).first();
     return json(r || { url: "", title: "" });
   },
+  // The layout of an ID card, so that others see it as its owner made it.
+  async design(env, me, b) {
+    if (/^[0-9a-f]{32}$/.test(str(b.media, 32))) {
+      const old = await q(env, "SELECT media FROM designs WHERE uid=?", me).first();
+      await q(env, "INSERT OR REPLACE INTO designs(uid,media) VALUES(?,?)", me, b.media).run();
+      if (old && old.media !== b.media) await q(env, "DELETE FROM media WHERE id=? AND uid=?", old.media, me).run();
+    }
+    const r = await q(env, "SELECT media FROM designs WHERE uid=?", Number(b.of) || me).first();
+    return json({ media: r ? r.media : "" });
+  },
+  async unfriend(env, me, b) {
+    await q(env, "DELETE FROM links WHERE a=min(?1,?2) AND b=max(?1,?2)", me, Number(b.to) || 0).run();
+    return json({});
+  },
   async ice(env) {
     const plain = [{ urls: ["stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"] }];
     if (!env.TURN_ID) return json({ iceServers: plain });

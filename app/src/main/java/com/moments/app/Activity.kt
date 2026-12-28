@@ -96,6 +96,7 @@ fun PersonCard(store: Store, name: String, onBack: () -> Unit, onChat: (String) 
                 TextButton({ if (name in store.accepted) onChat(name) else Link.ask(name, "hi") }, enabled = name in store.accepted || (Link.reachable(name) && name !in Link.asked)) {
                     Text(if (name in Link.asked) "Asked…" else if (name in store.accepted) "Chat" else "Say hi", color = Pop)
                 }
+                if (name in store.accepted) UnfriendButton(store, name) {}
             }
         }
         if (s == null && known != null) Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -105,6 +106,6 @@ fun PersonCard(store: Store, name: String, onBack: () -> Unit, onChat: (String) 
             Text("Full card opens after you become friends.", color = Dim)
         }
         else if (s == null) Text("This card is not available.", Modifier.padding(16.dp), color = Dim)
-        else Box(Modifier.weight(1f)) { CardWeb(store, s) {}; CardSong(s.id) }
+        else Box(Modifier.weight(1f)) { PeerCard(store, s) }
     }
 }

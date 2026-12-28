@@ -170,6 +170,12 @@ class Store(private val ctx: Context) {
         if (!interests.remove(i)) interests.add(i)
         p.edit().putStringSet("interests", interests.toSet()).apply()
     }
+    /** No longer friends: the chat goes too, and either side may ask again later. */
+    fun unfriend(id: String) {
+        friends.remove(id); accepted.remove(id); chats.remove(id)
+        p.edit().putStringSet("friends", friends.toSet()).putStringSet("accepted", accepted.toSet()).apply()
+        saveChats()
+    }
     fun addFriend(name: String) {
         if (name in friends) return
         friends.add(name); p.edit().putStringSet("friends", friends.toSet()).apply()
@@ -215,6 +221,7 @@ class Store(private val ctx: Context) {
     }
     /** Forgets everything that belongs to one account. */
     fun clearContent() {
+        File(ctx.filesDir, "design.json").delete()
         posts.clear(); chats.clear(); stories.clear(); peers.clear(); comments.clear(); events.clear(); saved.clear()
         following.clear(); friends.clear(); accepted.clear(); blocked.clear(); notes.clear(); silenced.clear()
         plan = null; unread = 0; showNearby = false; card = CardStyle()

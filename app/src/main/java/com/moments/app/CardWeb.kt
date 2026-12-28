@@ -13,6 +13,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.webkit.WebViewAssetLoader
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import org.json.JSONObject
 
 private fun hex(c: Long) = "#%06X".format(c and 0xFFFFFF)
 
@@ -27,7 +31,8 @@ private fun thumbs(posts: List<Post>): String = org.json.JSONArray(posts.flatMap
 /** The card editor (assets/card.html). With [who] set it shows another person's card, read only. */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun CardWeb(store: Store, who: Person?, onCreate: () -> Unit = {}, onActivity: () -> Unit) {
+fun CardWeb(store: Store, who: Person?, onCreate: () -> Unit = {}, design: String = "", onActivity: () -> Unit) {
+    var picking by remember { mutableStateOf(false) }
     var web by remember { mutableStateOf<WebView?>(null) }
     var files by remember { mutableStateOf<ValueCallback<Array<Uri>>?>(null) }
     var editing by remember { mutableStateOf(false) }
@@ -61,6 +66,16 @@ fun CardWeb(store: Store, who: Person?, onCreate: () -> Unit = {}, onActivity: (
                 override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest) = loader.shouldInterceptRequest(request.url)
                 // The bridge below must only ever see the bundled page.
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true
+                override fun onPageFinished(view: WebView, url: String) {
+                    // A song chosen earlier fills the card's music box if it is still empty.
+                    CoroutineScope(Dispatchers.Main).launch {
+                        runCatching {
+                            if (!Cloud.on || who != null && !Cloud.isCloud(who.id)) return@launch
+                            val (song, title) = Cloud.cardSong(who?.id.orEmpty())
+                            if (song.isNotEmpty()) view.evaluateJavascript("window.__moments&&window.__moments.setSong(${JSONObject.quote(title)},${JSONObject.quote(song)},true)", null)
+                        }
+                    }
+                }
             }
             webChromeClient = object : WebChromeClient() {
                 override fun onShowFileChooser(v: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
@@ -70,6 +85,7 @@ fun CardWeb(store: Store, who: Person?, onCreate: () -> Unit = {}, onActivity: (
                 }
             }
             if (who != null) addJavascriptInterface(object {
+                @JavascriptInterface fun design(): String = design
                 @JavascriptInterface fun posts(): String = thumbs(store.posts.toList().filter { it.authorId == who.id })
                 @JavascriptInterface fun photo(): String = runCatching {
                     "data:image/jpeg;base64," + Base64.encodeToString(java.io.File(who.card.photo).readBytes(), Base64.NO_WRAP)
@@ -92,6 +108,8 @@ fun CardWeb(store: Store, who: Person?, onCreate: () -> Unit = {}, onActivity: (
                 @JavascriptInterface fun rename(name: String) {
                     post { val n = name.trim().take(24); if (n.isNotEmpty() && n != store.card.name) { store.saveCard(store.card.copy(name = n)); Link.hello() } }
                 }
+                @JavascriptInterface fun design(json: String) { runCatching { java.io.File(ctx.filesDir, "design.json").writeText(json) } }
+                @JavascriptInterface fun pickSong() { post { picking = true } }
                 @JavascriptInterface fun activity() { post { onActivity() } }
                 @JavascriptInterface fun create() { post { onCreate() } }
                 @JavascriptInterface fun editing(on: Boolean) { post { editing = on } }
@@ -100,4 +118,17 @@ fun CardWeb(store: Store, who: Person?, onCreate: () -> Unit = {}, onActivity: (
             web = this
         }
     })
+    if (picking) SongSearch({ t ->
+        picking = false
+        web?.evaluateJavascript("window.__moments.setSong(${JSONObject.quote(t.title)},${JSONObject.quote(t.url)},false)", null)
+        CoroutineScope(Dispatchers.Main).launch { runCatching { Cloud.setCardSong(t.url, t.title) } }
+    }) { picking = false }
+}
+
+/** Someone else's card, drawn from the design they saved, so that it looks the way they made it. */
+@Composable
+fun PeerCard(store: Store, person: Person) {
+    var design by remember(person.id) { mutableStateOf<String?>(null) }
+    LaunchedEffect(person.id) { design = runCatching { if (Cloud.on && Cloud.isCloud(person.id)) Cloud.design(person.id) else "" }.getOrDefault("") }
+    design?.let { CardWeb(store, person, design = it) {} }
 }

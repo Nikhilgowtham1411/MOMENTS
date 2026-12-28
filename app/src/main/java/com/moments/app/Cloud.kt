@@ -331,6 +331,27 @@ object Cloud {
     private suspend fun unlock(n: Long, data: ByteArray): ByteArray? =
         Crypto.open(app, me, peerKey(n), data) ?: Crypto.open(app, me, peerKey(n, again = true), data)
 
+    fun unfriend(id: String) = go {
+        ext("unfriend", JSONObject().put("to", num(id)))
+        store.unfriend(id)
+    }
+
+    /** Sends my card's layout when it has changed. */
+    private suspend fun pushDesign() {
+        val data = withContext(Dispatchers.IO) { File(app.filesDir, "design.json").takeIf { it.exists() }?.readBytes() } ?: return
+        val mark = "$me:${data.contentHashCode()}"
+        if (prefs.getString("design", "") == mark) return
+        if (data.size > 700_000) { problem = "Your card has very large pictures, so others see the simple version."; return }
+        ext("design", JSONObject().put("media", blob(data)))
+        prefs.edit().putString("design", mark).apply()
+    }
+
+    suspend fun design(who: String): String {
+        val id = ext("design", JSONObject().put("of", num(who))).optString("media")
+        if (!id.matches(Regex("[0-9a-f]{32}"))) return ""
+        return withContext(Dispatchers.IO) { http("media/$id", null, "").decodeToString() }
+    }
+
     // ---------- moments: who saw them, card songs, calls ----------
 
     fun seen(s: Story, react: String = "") = go { ext("seen", JSONObject().put("owner", num(s.authorId)).put("id", s.id).put("react", react)) }
@@ -447,6 +468,10 @@ object Cloud {
                 else -> Link.asked.remove(id)
             }
         }
+        // Someone who unfriended me is no longer in the list.
+        val known = List(links.length()) { "c_${links.getJSONObject(it).getLong("with")}" }.toSet()
+        store.accepted.filter { isCloud(it) && it !in known && it !in store.blocked }.forEach { store.unfriend(it) }
+        Link.incoming.removeAll { isCloud(it.id) && it.id !in known }
         val messages = reply.getJSONArray("messages")
         for (i in 0 until messages.length()) {
             val m = messages.getJSONObject(i)
@@ -478,6 +503,7 @@ object Cloud {
         if (!on) return
         if (!keyed) runCatching { publishKey() }
         pushProfile()
+        runCatching { pushDesign() }
         flush()
         val reply = call("feed")
         val posts = reply.getJSONArray("posts")

@@ -7,6 +7,7 @@ import android.media.MediaPlayer
 import android.net.Uri
 import android.util.Base64
 import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -51,27 +52,19 @@ fun LinkCard(link: String) {
     val ctx = LocalContext.current
     val m = instagram.find(link)
     var play by remember(link) { mutableStateOf(true) }
-    var full by remember(link) { mutableStateOf(false) }
     Box(Modifier.padding(top = 8.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0x33000000))) {
         if (m != null && play) {
-            val url = "https://www.instagram.com/${if (m.groupValues[1] == "p") "p" else "reel"}/${m.groupValues[2]}/embed/"
-            AndroidView(modifier = Modifier.fillMaxWidth().height(480.dp), factory = { c ->
-                WebView(c).apply {
-                    settings.javaScriptEnabled = true
-                    settings.domStorageEnabled = true
-                    settings.mediaPlaybackRequiresUserGesture = false
-                    // Instagram gives in-app web views less than it gives the browser.
-                    settings.userAgentString = settings.userAgentString.replace("; wv", "").replace(Regex("Version/\\S+ "), "")
-                    webViewClient = object : WebViewClient() {
-                        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true
-                    }
-                    loadUrl(url)
+            val kind = if (m.groupValues[1] == "p") "p" else "reel"
+            var running by remember(link) { mutableStateOf(false) }
+            if (running) Player("https://www.instagram.com/$kind/${m.groupValues[2]}/", link)
+            else {
+                Preview("https://www.instagram.com/$kind/${m.groupValues[2]}/embed/")
+                // Any tap on the preview starts it here instead of leaving for Instagram.
+                Box(Modifier.matchParentSize().clickable { running = true }, contentAlignment = Alignment.BottomCenter) {
+                    Text("▶ Play here", Modifier.padding(10.dp).clip(RoundedCornerShape(20.dp)).background(Color(0xE6120717))
+                        .padding(horizontal = 18.dp, vertical = 8.dp), color = Pop, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 }
-            }, onRelease = { it.destroy() })
-            // When the small card refuses to play, the reel's own page opens full screen, still inside Moments.
-            Text("▶ Play here", Modifier.align(Alignment.BottomCenter).padding(10.dp).clip(RoundedCornerShape(20.dp))
-                .background(Color(0xE6120717)).clickable { full = true }.padding(horizontal = 18.dp, vertical = 8.dp), color = Pop, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-            if (full) Reel("https://www.instagram.com/${if (m.groupValues[1] == "p") "p" else "reel"}/${m.groupValues[2]}/") { full = false }
+            }
         } else Column(Modifier.fillMaxWidth().clickable { if (m != null) play = true else open(ctx, link) }.padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(Icons.Default.PlayCircle, null, Modifier.size(52.dp), tint = Pop)
             Text(if (m != null) "Instagram • tap to play" else "Open link", color = Color.White)
@@ -80,27 +73,64 @@ fun LinkCard(link: String) {
     }
 }
 
+private fun WebSettings.likeBrowser() {
+    javaScriptEnabled = true
+    domStorageEnabled = true
+    mediaPlaybackRequiresUserGesture = false
+    // Instagram gives in-app web views less than it gives the browser.
+    userAgentString = userAgentString.replace("; wv", "").replace(Regex("Version/\\S+ "), "")
+}
+
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-private fun Reel(url: String, close: () -> Unit) {
-    Dialog(close, DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(Modifier.fillMaxSize().background(Color.Black)) {
-            AndroidView(modifier = Modifier.fillMaxSize(), factory = { c ->
-                WebView(c).apply {
-                    settings.javaScriptEnabled = true
-                    settings.domStorageEnabled = true
-                    settings.mediaPlaybackRequiresUserGesture = false
-                    settings.userAgentString = settings.userAgentString.replace("; wv", "").replace(Regex("Version/\\S+ "), "")
-                    webViewClient = object : WebViewClient() {
-                        // Only Instagram's own pages; links that would leave for another app are ignored.
-                        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) =
-                            request.url.scheme != "https" || request.url.host?.let { it == "instagram.com" || it.endsWith(".instagram.com") } != true
-                    }
-                    loadUrl(url)
+private fun Preview(url: String) {
+    AndroidView(modifier = Modifier.fillMaxWidth().height(480.dp), factory = { c ->
+        WebView(c).apply {
+            settings.likeBrowser()
+            webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true
+            }
+            loadUrl(url)
+        }
+    }, onRelease = { it.destroy() })
+}
+
+/** Keeps only the video of the reel's own page, full width in the card. Nothing is saved. */
+private const val ONLY_VIDEO = """(function(){var v=document.querySelector('video');if(!v)return 'none';
+if(v.dataset.m)return 'ok';v.dataset.m='1';var s=document.createElement('style');
+s.textContent='body *{visibility:hidden!important}video{visibility:visible!important;position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;object-fit:contain!important;background:#000!important;z-index:2147483647!important}*{transform:none!important;filter:none!important}';
+document.head.appendChild(s);v.loop=true;v.muted=false;v.controls=true;v.play().catch(function(){});return 'ok'})()"""
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun Player(url: String, link: String) {
+    val ctx = LocalContext.current
+    var web by remember { mutableStateOf<WebView?>(null) }
+    var state by remember(url) { mutableStateOf("loading") }
+    LaunchedEffect(url) {
+        var tries = 0
+        while (true) {
+            delay(500)
+            web?.evaluateJavascript(ONLY_VIDEO) { if (it == "\"ok\"") state = "playing" }
+            if (++tries == 24 && state == "loading") state = "refused"
+        }
+    }
+    Box(Modifier.fillMaxWidth().height(480.dp).background(Color.Black), contentAlignment = Alignment.Center) {
+        if (state != "refused") AndroidView(modifier = Modifier.fillMaxSize(), factory = { c ->
+            WebView(c).apply {
+                settings.likeBrowser()
+                webViewClient = object : WebViewClient() {
+                    override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) =
+                        request.url.scheme != "https" || request.url.host?.endsWith("instagram.com") != true
                 }
-            }, onRelease = { it.destroy() })
-            Text("✕  Moments ✦", Modifier.align(Alignment.TopEnd).padding(14.dp).clip(RoundedCornerShape(20.dp)).background(Color(0xE6120717))
-                .clickable(onClick = close).padding(horizontal = 14.dp, vertical = 8.dp), color = Pop, fontWeight = FontWeight.Bold)
+                loadUrl(url)
+                web = this
+            }
+        }, onRelease = { web = null; it.destroy() })
+        if (state == "loading") Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Pop) }
+        if (state == "refused") Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(20.dp)) {
+            Text("Instagram does not let this one play outside its app.", color = Color.White)
+            TextButton({ open(ctx, link) }) { Text("Open in Instagram ↗", color = Pop) }
         }
     }
 }
@@ -251,27 +281,7 @@ fun Events(store: Store, onBack: () -> Unit) {
     }
 }
 
-/** Sends a post into one of the accepted chats, or out to another app. */
-@Composable
-fun SendToChat(store: Store, post: Post, close: () -> Unit) {
-    val ctx = LocalContext.current
-    val ids = store.accepted.filter { it in Link.online }
-    val author = if (post.mine) store.card.name else post.author
-    val photo = post.photo.substringBefore('|')
-    AlertDialog(onDismissRequest = close, containerColor = Sheet, title = { Text("Send post") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                if (ids.isEmpty()) Text("Nobody from your chats is in range right now.", color = Dim)
-                ids.forEach { id ->
-                    TextButton({ Link.chat(id, "✦ Post by $author\n${post.text}", photo, post.link); close() }) { Text("Send to ${store.nameOf(id)}", color = Pop) }
-                }
-                TextButton({ shareOut(ctx, photo, "${post.text}\n${post.link}\n— $author on Moments"); close() }) { Text("Share to other apps", color = Color.White) }
-            }
-        },
-        confirmButton = { TextButton(close) { Text("Close", color = Dim) } })
-}
-
-private fun shareOut(ctx: Context, photo: String, text: String) {
+fun shareOut(ctx: Context, photo: String, text: String) {
     runCatching {
         val i = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text.trim())
         if (photo.isNotEmpty()) {

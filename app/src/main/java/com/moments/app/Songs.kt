@@ -86,26 +86,3 @@ fun SongSearch(onPick: (Track) -> Unit, close: () -> Unit) {
         },
         confirmButton = { TextButton(close) { Text("Close", color = Dim) } })
 }
-
-/** The song on an ID card: a small button floating over it. [who] null means my own card. */
-@Composable
-fun BoxScope.CardSong(who: String?) {
-    var song by remember(who) { mutableStateOf("" to "") }
-    var playing by remember(who) { mutableStateOf(false) }
-    var picking by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-    LaunchedEffect(who) { if (Cloud.on && (who == null || Cloud.isCloud(who))) runCatching { song = Cloud.cardSong(who.orEmpty()) } }
-    if (playing) PlaySong(song.first)
-    if (!Cloud.on || who != null && song.first.isEmpty()) return
-    Row(Modifier.align(Alignment.TopStart).padding(start = 10.dp, top = 58.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(30.dp))
-        .background(Color(0xD9200A1C)).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (song.first.isNotEmpty()) IconButton({ playing = !playing }, Modifier.size(34.dp)) { Icon(if (playing) Icons.Default.Stop else Icons.Default.PlayArrow, "Play card song", tint = Pop) }
-        else Icon(Icons.Default.MusicNote, null, Modifier.padding(6.dp).size(18.dp), tint = Pop)
-        Text(if (song.first.isEmpty()) "Add song" else song.second, Modifier.widthIn(max = 150.dp).clickable(enabled = who == null) { picking = true }.padding(vertical = 8.dp).padding(end = 10.dp),
-            color = Color.White, fontSize = 12.sp, maxLines = 1)
-    }
-    if (picking) SongSearch({ t ->
-        picking = false; playing = false
-        scope.launch { runCatching { Cloud.setCardSong(t.url, t.title); song = t.url to t.title } }
-    }) { picking = false }
-}

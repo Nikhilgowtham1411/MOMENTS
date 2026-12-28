@@ -56,8 +56,9 @@ private fun PostFace(store: Store, post: Post) {
 }
 
 /** A pile of photos: swipe the front one away and it goes to the back while the next comes forward. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Deck(photos: List<String>, onFull: (String) -> Unit) {
+private fun Deck(photos: List<String>, onLove: () -> Unit, onFull: (String) -> Unit) {
     val count = photos.size
     var index by remember(photos) { mutableStateOf(0) }
     val offset = remember(photos) { Animatable(0f) }
@@ -94,7 +95,7 @@ private fun Deck(photos: List<String>, onFull: (String) -> Unit) {
                         scaleX = 1f - d * 0.02f
                         scaleY = scaleX
                     }
-                }.clip(RoundedCornerShape(26.dp)).background(Color(0xFF2C1433)).clickable { onFull(photos[n]) }) {
+                }.clip(RoundedCornerShape(26.dp)).background(Color(0xFF2C1433)).combinedClickable(onDoubleClick = onLove) { onFull(photos[n]) }) {
                     rememberPhoto(photos[n])?.let {
                         Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alpha = 0.3f)
                         Image(it, "Photo", Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
@@ -123,6 +124,7 @@ fun PostCard(store: Store, post: Post, onPerson: (String) -> Unit) {
         val i = store.posts.indexOfFirst { it.id == post.id && it.authorId == post.authorId }
         if (i < 0) return
         val old = store.posts[i]
+        if (!old.liked) Burst.fire()
         store.posts[i] = old.copy(liked = !old.liked, likes = (old.likes + if (old.liked) -1 else 1).coerceAtLeast(0))
         store.savePosts()
         if (!old.mine) Link.like(old.authorId, old.id, !old.liked)
@@ -147,7 +149,8 @@ fun PostCard(store: Store, post: Post, onPerson: (String) -> Unit) {
             }
         }
         if (post.link.isNotEmpty()) LinkCard(post.link)
-        if (photos.isNotEmpty()) Deck(photos) { full = it }
+        // Two quick taps on a photo love it.
+        if (photos.isNotEmpty()) Deck(photos, { if (store.posts.any { it.id == post.id && it.authorId == post.authorId && !it.liked }) like() else Burst.fire() }) { full = it }
         if (post.text.isNotEmpty()) Text(post.text, color = Color.White)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Pill(if (post.liked) Icons.Default.Favorite else Icons.Default.FavoriteBorder, "${post.likes}", post.liked, Modifier.weight(1f), ::like)
@@ -158,27 +161,7 @@ fun PostCard(store: Store, post: Post, onPerson: (String) -> Unit) {
     }
 
     if (sending) SendToChat(store, post) { sending = false }
-    if (talking) {
-        var text by remember { mutableStateOf("") }
-        var note by remember { mutableStateOf("") }
-        AlertDialog(onDismissRequest = { talking = false }, containerColor = Sheet, title = { Text("Comments") },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (comments.isEmpty()) Text("No comments yet.", color = Dim)
-                    comments.forEach { Text("${it.name}: ${it.text}", color = Color.White) }
-                    OutlinedTextField(text, { text = it.take(200) }, Modifier.fillMaxWidth(), placeholder = { Text("Add a comment") })
-                    if (note.isNotEmpty()) Text(note, color = Rose, fontSize = 12.sp)
-                }
-            },
-            confirmButton = {
-                TextButton({
-                    if (text.isNotBlank()) {
-                        if (Link.comment(post, text.trim())) text = "" else note = if (post.authorId == "sample") "This is a sample post." else "The author is out of range."
-                    }
-                }) { Text("Post", color = Pop) }
-            },
-            dismissButton = { TextButton({ talking = false }) { Text("Close", color = Dim) } })
-    }
+    if (talking) Echoes(store, post, comments) { talking = false }
     full?.let { path ->
         Dialog({ full = null }, DialogProperties(usePlatformDefaultWidth = false)) {
             Box(Modifier.fillMaxSize().background(Color.Black).clickable { full = null }, contentAlignment = Alignment.Center) {

@@ -47,6 +47,7 @@ class MainActivity : ComponentActivity() {
                 Surface(Modifier.fillMaxSize(), color = Ink, contentColor = Color.White) {
                     Box(Modifier.fillMaxSize().backdrop(store.card)) { App(store) }
                     LaunchLayer()
+                    BurstLayer()
                     CallLayer()
                     UpdatePrompt()
                 }
@@ -59,7 +60,7 @@ class MainActivity : ComponentActivity() {
         Inbox.read(this, intent, Link.current())
     }
 
-    override fun onStart() { super.onStart(); Link.visible(true); Pulse.start(applicationContext) }
+    override fun onStart() { super.onStart(); Rocket.opens++; Link.visible(true); Pulse.start(applicationContext) }
     override fun onStop() { Link.visible(false); super.onStop() }
 }
 
@@ -99,6 +100,7 @@ private fun App(store: Store) {
                     AnimatedContent(route, Modifier.padding(pad).consumeWindowInsets(pad).imePadding(), transitionSpec = {
                         fadeIn(tween(160)) togetherWith fadeOut(tween(90))
                     }, label = "route") { r ->
+                        Box(Modifier.fillMaxSize()) {
                         holder.SaveableStateProvider(r) {
                             when {
                                 r == "home" -> Feed(store, { go("activity") }, ::person, { go("create") }) { go("explore") }
@@ -108,12 +110,15 @@ private fun App(store: Store) {
                                 r == "moments" -> Hub(store, { go("movie") }, { go("activity") }, { go("events") })
                                 r == "events" -> Events(store, ::back)
                                 r == "explore" -> Explore(store, ::back, ::person) { go("chat:$it") }
-                                r == "me" -> Box(Modifier.fillMaxSize()) { CardWeb(store, null, { go("create") }) { go("activity") }; CardSong(null) }
+                                r == "me" -> CardWeb(store, null, { go("create") }) { go("activity") }
                                 r == "activity" -> ActivityScreen(store, ::back, ::person)
                                 r == "movie" -> Movie(store, ::back, ::person) { go("chat:$it") }
                                 r.startsWith("chat:") -> r.removePrefix("chat:").let { n -> ChatThread(store, n, ::back) { person(n) } }
                                 else -> PersonCard(store, r.removePrefix("card:"), ::back) { go("chat:$it") }
                             }
+                        }
+                        // Waiting requests follow me around the main screens.
+                        if (r in tabs.map { it.first }) RequestRocket(store, ::person)
                         }
                     }
                 }

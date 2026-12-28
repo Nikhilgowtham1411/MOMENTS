@@ -302,6 +302,10 @@ object Link {
         } else if (send(id, msg("friend"))) friendAsked.add(id)
     }
 
+    fun unfriend(id: String) {
+        if (Cloud.isCloud(id)) Cloud.unfriend(id) else store.unfriend(id)
+    }
+
     fun block(id: String) {
         online[id]?.let { client.disconnectFromEndpoint(it); ends.remove(it) }
         online.remove(id); incoming.removeAll { it.id == id }

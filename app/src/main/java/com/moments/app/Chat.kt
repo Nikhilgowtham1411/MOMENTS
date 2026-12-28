@@ -110,6 +110,7 @@ fun ChatThread(store: Store, id: String, onBack: () -> Unit, onPerson: () -> Uni
                 IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "More", tint = Color.White) }
                 DropdownMenu(menu, { menu = false }) {
                     DropdownMenuItem({ Text(if (store.hasMet(id)) "Marked as met ✓" else "We met") }, { menu = false; store.addMet(id) })
+                    if (id in store.accepted) DropdownMenuItem({ Text("Unfriend") }, { menu = false; onBack(); Link.unfriend(id) })
                     DropdownMenuItem({ Text("Block and report") }, { menu = false; onBack(); Link.block(id) })
                 }
             }
@@ -130,7 +131,8 @@ fun ChatThread(store: Store, id: String, onBack: () -> Unit, onPerson: () -> Uni
                         .combinedClickable(onClick = {}, onLongClick = { reacting = m.id })
                         .padding(horizontal = 14.dp, vertical = 10.dp)) {
                         rememberPhoto(m.photo)?.let { Image(it, null, Modifier.width(240.dp).height(300.dp).clip(RoundedCornerShape(18.dp)).border(1.dp, Color(0x66FF8FB0), RoundedCornerShape(18.dp)), contentScale = ContentScale.Crop) }
-                        if (m.text.isNotEmpty()) Text(m.text, color = if (m.mine) Ink else Color.White)
+                        if (m.text.startsWith("✦ Post by ")) SharedPost(m.text, m.mine)
+                        else if (m.text.isNotEmpty()) Text(m.text, color = if (m.mine) Ink else Color.White)
                         if (m.link.isNotEmpty()) LinkCard(m.link)
                     }
                     if (m.react.isNotEmpty()) Text(m.react, fontSize = 18.sp)
@@ -157,5 +159,17 @@ fun ChatThread(store: Store, id: String, onBack: () -> Unit, onPerson: () -> Uni
                 .background(Brush.linearGradient(listOf(Color(0xFFFFC9A8), Color(0xFFFF6F91)))).clickable(enabled = on) { send(text) },
                 contentAlignment = Alignment.Center) { Icon(Icons.AutoMirrored.Filled.Send, "Send", tint = Ink) }
         }
+    }
+}
+
+/** A post a friend passed on, set apart from ordinary words. */
+@Composable
+private fun SharedPost(text: String, mine: Boolean) {
+    val author = text.substringBefore('\n').removePrefix("✦ Post by ")
+    val words = text.substringAfter('\n', "").trim()
+    val ink = if (mine) Ink else Color.White
+    Column(Modifier.padding(top = 6.dp)) {
+        Text("✦ $author's post", color = ink, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+        if (words.isNotEmpty()) Text(words, color = ink)
     }
 }
