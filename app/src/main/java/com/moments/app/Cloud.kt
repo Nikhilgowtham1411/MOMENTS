@@ -40,6 +40,11 @@ object Cloud {
 
     fun attach(ctx: Context, s: Store) {
         app = ctx; store = s
+        // Sessions from builds without chat keys sign in once again, so that old blank settings are never sent up.
+        if (prefs.getInt("v", 0) < 2) {
+            if (prefs.contains("token")) { prefs.edit().remove("token").apply(); s.logout() }
+            prefs.edit().putInt("v", 2).apply()
+        }
         token = prefs.getString("token", "")!!
         me = prefs.getLong("me", 0)
         on = token.isNotEmpty()
@@ -120,7 +125,7 @@ object Cloud {
         val since = if (same) prefs.getLong("since", 0) else 0
         if (!same) { store.clearContent(); WebStorage.getInstance().deleteAllData() }
         token = reply.getString("token"); me = id
-        prefs.edit().clear().putString("token", token).putLong("me", id).putLong("last", id).putLong("since", since).putString("user", who.getString("username")).apply()
+        prefs.edit().clear().putString("token", token).putLong("me", id).putLong("last", id).putLong("since", since).putString("user", who.getString("username")).putInt("v", 2).apply()
         var card = CardStyle(name = who.getString("name"))
         val tags = who.optString("tags")
         if (tags.isNotEmpty()) store.setInterests(tags.split(",").map { it.trim() }.filter { it.isNotEmpty() })
@@ -174,7 +179,7 @@ object Cloud {
         val u = username()
         call("delete", JSONObject().put("pass", stretch(u, pass)))
         on = false; token = ""
-        prefs.edit().clear().apply()
+        prefs.edit().clear().putInt("v", 2).apply()
         store.clearContent(); WebStorage.getInstance().deleteAllData()
     }
 
