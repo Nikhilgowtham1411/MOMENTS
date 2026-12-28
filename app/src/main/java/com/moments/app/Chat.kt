@@ -98,8 +98,12 @@ fun ChatThread(store: Store, id: String, onBack: () -> Unit, onPerson: () -> Uni
                 Face(person.card, 42, on)
                 Column(Modifier.padding(start = 10.dp)) {
                     Text(person.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp, maxLines = 1)
-                    Text(if (remote) "on Moments" else if (on) "nearby now" else "out of range", color = if (on) Live else Dim, fontSize = 12.sp)
+                    Text(if (remote) "🔒 encrypted" else if (on) "nearby now" else "out of range", color = if (on) Live else Dim, fontSize = 12.sp)
                 }
+            }
+            if (remote && id in store.accepted) {
+                IconButton({ Calls.start(store, id, false) }) { Icon(Icons.Default.Call, "Voice call", tint = Color.White) }
+                IconButton({ Calls.start(store, id, true) }) { Icon(Icons.Default.Videocam, "Video call", tint = Color.White) }
             }
             IconButton({ sharePlan(ctx, "I'm meeting a new friend (${person.name} on Moments). I'll message you after. Please check on me if I don't.") }) { Icon(Icons.Default.Shield, "Share my plan", tint = Pop) }
             Box {

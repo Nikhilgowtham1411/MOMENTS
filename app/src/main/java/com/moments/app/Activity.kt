@@ -41,6 +41,7 @@ fun ActivityScreen(store: Store, onBack: () -> Unit, onPerson: (String) -> Unit)
             }
             else -> {
                 NearbySettings(store)
+                SilencedList(store)
                 Text("Blocked", color = Color.White, fontSize = 17.sp)
                 if (store.blocked.isEmpty()) Text("No one", color = Dim)
                 store.blocked.toList().forEach { n ->
@@ -104,6 +105,6 @@ fun PersonCard(store: Store, name: String, onBack: () -> Unit, onChat: (String) 
             Text("Full card opens after you become friends.", color = Dim)
         }
         else if (s == null) Text("This card is not available.", Modifier.padding(16.dp), color = Dim)
-        else Box(Modifier.weight(1f)) { CardWeb(store, s) {} }
+        else Box(Modifier.weight(1f)) { CardWeb(store, s) {}; CardSong(s.id) }
     }
 }

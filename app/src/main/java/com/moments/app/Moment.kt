@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.viewinterop.AndroidView
 import java.io.File
 
 private val Petal = Color(0xFFFF9EC0)
@@ -91,17 +92,48 @@ fun DrawScope.bloom(t: Float) {
     listOf(floatArrayOf(0.95f, 0.035f, 7f), floatArrayOf(0.82f, 0.012f, 5.5f), floatArrayOf(0.90f, 0.15f, 6.5f), floatArrayOf(0.985f, 0.11f, 4.5f),
         floatArrayOf(0.04f, 0.855f, 6.5f), floatArrayOf(0.10f, 0.825f, 4f), floatArrayOf(0.015f, 0.79f, 3.5f))
         .forEachIndexed { i, f -> blossom(Offset(w * f[0], h * f[1]), u * f[2], i * 31f) }
-    for (i in 0..8) {
-        val q = (t + i * 0.137f) % 1f
-        val x = w * ((i * 0.29f + 0.1f) % 1f) + kotlin.math.sin((q * 6f + i).toDouble()).toFloat() * u * 6
-        blossom(Offset(x, h * q), u * (1.4f + i % 3 * 0.5f), q * 360f + i * 40f, 0.75f)
+    val turn = t * 6.2831855f
+    // Falling petals, a few light sparks and a breathing flower in the corner.
+    for (i in 0..17) {
+        val q = (t * (2 + i % 3) + i * 0.137f) % 1f
+        val x = w * ((i * 0.29f + 0.1f) % 1f) + kotlin.math.sin((q * 6f + i).toDouble()).toFloat() * u * 8
+        blossom(Offset(x, h * q), u * (1.3f + i % 4 * 0.55f), q * 360f * (1 + i % 2) + i * 40f, 0.8f)
     }
+    for (i in 0..13) {
+        val glow = (kotlin.math.sin((turn * 6 + i * 1.7f).toDouble()).toFloat() + 1f) / 2f
+        drawCircle(Color(0xFFFFF0C8), u * (0.25f + glow * 0.7f), Offset(w * ((i * 0.41f + 0.05f) % 1f), h * ((i * 0.23f + 0.08f) % 1f)), glow * 0.8f)
+    }
+    val breathe = 1f + 0.18f * kotlin.math.sin((turn * 3).toDouble()).toFloat()
+    blossom(Offset(w * 0.93f, h * 0.90f), u * 8f * breathe, t * 360f)
 }
 
 @Composable
 fun BloomFilter(modifier: Modifier) {
-    val t by rememberInfiniteTransition(label = "petals").animateFloat(0f, 1f, infiniteRepeatable(tween(9000, easing = LinearEasing)), label = "fall")
-    Canvas(modifier) { bloom(t) }
+    val time by rememberClock()
+    Canvas(modifier) { bloom(time % 12_000 / 12_000f) }
+}
+
+/** An animated GIF from a file. */
+@Composable
+fun Gif(path: String, modifier: Modifier) {
+    AndroidView(modifier = modifier, factory = { android.widget.ImageView(it).apply { adjustViewBounds = true } }, update = { view ->
+        if (view.tag == path) return@AndroidView
+        view.tag = path
+        runCatching {
+            if (android.os.Build.VERSION.SDK_INT >= 28) {
+                val d = android.graphics.ImageDecoder.decodeDrawable(android.graphics.ImageDecoder.createSource(File(path)))
+                view.setImageDrawable(d)
+                (d as? android.graphics.drawable.AnimatedImageDrawable)?.start()
+            } else view.setImageBitmap(loadBitmap(path, 600))
+        }
+    })
+}
+
+/** The GIF of a moment, a little under half the frame wide, centred on ([x], [y]). */
+@Composable
+fun BoxWithConstraintsScope.PlacedGif(path: String, x: Float, y: Float, modifier: Modifier = Modifier) {
+    val side = maxWidth * 0.42f
+    Gif(path, Modifier.offset(maxWidth * x - side / 2, maxHeight * y - side / 2).size(side).then(modifier))
 }
 
 @Composable
@@ -118,41 +150,56 @@ private fun MomentView(store: Store, author: String, close: () -> Unit) {
     var reply by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
     var menu by remember { mutableStateOf(false) }
-    val progress = remember { Animatable(0f) }
+    var viewers by remember(story.id) { mutableStateOf(listOf<Pair<String, String>>()) }
+    var showViewers by remember(story.id) { mutableStateOf(false) }
+    var progress by remember(story.id) { mutableFloatStateOf(0f) }
     fun next() { if (index < list.lastIndex) index++ else close() }
-    // Typing a reply or opening the menu pauses the timer.
-    val paused = reply.isNotEmpty() || menu
-    LaunchedEffect(story.id) { progress.snapTo(0f); note = "" }
-    LaunchedEffect(story.id, paused) {
-        if (!paused) { progress.animateTo(1f, tween(((1f - progress.value) * 7000).toInt(), easing = LinearEasing)); next() }
+    // Typing a reply, the menu or the viewer list pauses the timer.
+    val paused by rememberUpdatedState(reply.isNotEmpty() || menu || showViewers)
+    LaunchedEffect(story.id) {
+        note = ""
+        val length = if (story.song.isEmpty()) 7000f else 15000f
+        var last = withFrameMillis { it }
+        while (progress < 1f) withFrameMillis {
+            if (!paused) progress = (progress + (it - last) / length).coerceAtMost(1f)
+            last = it
+        }
+        next()
     }
-    DisposableEffect(story.id) {
-        val player = if (story.song.isEmpty()) null else runCatching {
-            MediaPlayer().apply { setDataSource(story.song); isLooping = true; prepare(); start() }
-        }.getOrNull()
-        onDispose { player?.release() }
+    val cloud = Cloud.isCloud(author)
+    LaunchedEffect(story.id) {
+        if (story.mine && Cloud.on) while (true) { runCatching { viewers = Cloud.views(story.id) }; kotlinx.coroutines.delay(6000) }
+        else if (cloud) Cloud.seen(story)
     }
-    fun send(text: String) {
+    PlaySong(story.song)
+    fun send(text: String, react: String = "") {
+        if (cloud && react.isNotEmpty()) Cloud.seen(story, react)
         note = when {
             story.mine -> "This is your own moment."
             author.startsWith("sample") -> "Sample account, so nothing is sent."
-            author in Link.online && author in store.accepted -> { Link.chat(author, text, story.photo); "Sent ✓" }
+            Link.reachable(author) && author in store.accepted -> { Link.chat(author, text, story.photo); "Sent ✓" }
+            cloud && react.isNotEmpty() -> "Sent $react"
             else -> "Start a chat with them in Orbit first."
         }
     }
 
     Dialog(close, DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(Modifier.fillMaxSize().background(Color(0xFF14060F))) {
-            rememberPhoto(story.photo)?.let { Image(it, "Moment", Modifier.fillMaxSize().pointerInput(story.id) {
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
+            // Every picture keeps its own shape; what it does not cover stays black.
+            BoxWithConstraints(Modifier.align(Alignment.Center).aspectRatio(9f / 16f)) {
+                rememberPhoto(story.photo)?.let { Image(it, "Moment", Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
+                if (story.gif.isNotEmpty()) PlacedGif(story.gif, story.gx, story.gy)
+                if (story.filter == 1) BloomFilter(Modifier.fillMaxSize())
+            }
+            Box(Modifier.fillMaxSize().pointerInput(story.id) {
                 detectTapGestures { p -> if (p.x < size.width / 3 && index > 0) index-- else next() }
-            }, contentScale = ContentScale.Crop) }
-            if (story.filter == 1) BloomFilter(Modifier.fillMaxSize())
+            })
             Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color(0xB314060F), Color.Transparent))).padding(14.dp)) {
                 Text("✦ MOMENTS", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 Row(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     list.indices.forEach { i ->
                         Box(Modifier.weight(1f).height(3.dp).clip(CircleShape).background(Color(0x55FFFFFF))) {
-                            Box(Modifier.fillMaxWidth(if (i < index) 1f else if (i == index) progress.value else 0f).fillMaxHeight().background(Petal))
+                            Box(Modifier.fillMaxWidth(if (i < index) 1f else if (i == index) progress else 0f).fillMaxHeight().background(Petal))
                         }
                     }
                 }
@@ -172,13 +219,16 @@ private fun MomentView(store: Store, author: String, close: () -> Unit) {
                 }
             }
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().imePadding().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Column(Modifier.align(Alignment.End), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Round({ send("❤️ your moment") }) { Icon(Icons.Default.Favorite, "Love", tint = Petal) }
-                    Round({ send("😍 your moment") }) { Text("☺", color = Color.White, fontSize = 26.sp) }
+                if (story.mine) {
+                    if (Cloud.on) Text("👁 Seen by ${viewers.size}", Modifier.clip(RoundedCornerShape(20.dp)).background(Color(0x99200A1C))
+                        .clickable { showViewers = true }.padding(horizontal = 16.dp, vertical = 10.dp), color = Color.White, fontSize = 13.sp)
+                } else Column(Modifier.align(Alignment.End), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Round({ send("❤️ your moment", "❤️") }) { Icon(Icons.Default.Favorite, "Love", tint = Petal) }
+                    Round({ send("😍 your moment", "😍") }) { Text("☺", color = Color.White, fontSize = 26.sp) }
                     Round({ send("✦ Look at this moment") }) { Icon(Glyphs.Send, "Send", tint = Color.White) }
                 }
                 if (note.isNotEmpty()) Text(note, Modifier.background(Color(0x99120717), RoundedCornerShape(10.dp)).padding(8.dp), color = Color.White, fontSize = 12.sp)
-                TextField(reply, { reply = it.take(200) }, Modifier.fillMaxWidth().border(1.dp, Petal, RoundedCornerShape(28.dp)), placeholder = { Text("Send a message…") },
+                if (!story.mine) TextField(reply, { reply = it.take(200) }, Modifier.fillMaxWidth().border(1.dp, Petal, RoundedCornerShape(28.dp)), placeholder = { Text("Send a message…") },
                     shape = RoundedCornerShape(28.dp), singleLine = true,
                     trailingIcon = { if (reply.isNotBlank()) IconButton({ send(reply.trim()); reply = "" }) { Icon(Glyphs.Send, "Send", tint = Petal) } },
                     colors = TextFieldDefaults.colors(focusedContainerColor = Color(0x80200A1C), unfocusedContainerColor = Color(0x66200A1C),
@@ -186,5 +236,12 @@ private fun MomentView(store: Store, author: String, close: () -> Unit) {
             }
         }
     }
+    if (showViewers) AlertDialog(onDismissRequest = { showViewers = false }, containerColor = Sheet, title = { Text("Seen by ${viewers.size}") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (viewers.isEmpty()) Text("Nobody yet.", color = Dim)
+                viewers.forEach { (name, react) -> Text("$name  $react", color = Color.White) }
+            }
+        },
+        confirmButton = { TextButton({ showViewers = false }) { Text("Close", color = Dim) } })
 }
-

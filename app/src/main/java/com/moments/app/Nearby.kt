@@ -39,7 +39,7 @@ fun NearbySettings(store: Store) {
         NameField(store)
         Text("My profile in Nearby", color = Color.White)
         Choices(listOf("Show me", "Don't show"), if (store.showNearby) 0 else 1) {
-            if (it != 0) save(show = false) else if (Link.allowed(ctx)) save(show = true) else ask.launch(Link.permissions())
+            if (it != 0) { save(show = false); Cloud.hide() } else if (Cloud.on || Link.allowed(ctx)) save(show = true) else ask.launch(Link.permissions())
         }
         Text("Strangers who find me can", color = Color.White)
         Choices(listOf("See full card", "Only message"), if (store.fullCard) 0 else 1) { save(full = it == 0) }
@@ -93,16 +93,17 @@ fun Nearby(store: Store, onActivity: () -> Unit, onPerson: (String) -> Unit, onC
     var picked by remember { mutableStateOf<Person?>(null) }
     val people = Link.online.keys.mapNotNull { store.peers[it] }.filter { it.id !in store.blocked }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Box(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp).padding(bottom = 90.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         TopBar("Orbit") {
             IconButton({ settings = true }) { Icon(Icons.Default.Settings, "Nearby settings", tint = Color.White) }
             Bell(store, onActivity)
         }
         Choices(listOf("Near me", "Random"), mode) { mode = it }
         if (mode == 0 && Cloud.on) OnlineNear(store) { picked = it }
-        if (mode == 0 || !Cloud.on) GoLive(store)
+        if (!Cloud.on) GoLive(store)
         if (mode == 1) RandomPane(store, onPerson, onChat)
-        else {
+        else if (!Cloud.on) {
         if (store.showNearby) {
             Orbit(true)
             Center(if (people.isEmpty()) "Scanning around you…" else "${people.size} found, still scanning")
@@ -111,10 +112,12 @@ fun Nearby(store: Store, onActivity: () -> Unit, onPerson: (String) -> Unit, onC
         people.forEach { p -> ShortCard(store, p) { picked = p } }
         }
     }
+    RequestRocket(store, onPerson)
+    }
 
     if (settings) AlertDialog(onDismissRequest = { settings = false }, containerColor = Sheet,
         confirmButton = { TextButton({ settings = false }) { Text("Done", color = Pop) } },
-        title = { Text("Nearby settings") }, text = { Column(Modifier.verticalScroll(rememberScrollState())) { NearbySettings(store) } })
+        title = { Text("Nearby settings") }, text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) { NearbySettings(store); SilencedList(store) } })
     picked?.let { PersonDialog(store, it, onPerson, onChat) { picked = null } }
 }
 
@@ -133,7 +136,6 @@ private fun OnlineNear(store: Store, onPick: (Person) -> Unit) {
         busy = true; note = ""
         scope.launch {
             try {
-                store.setNearby(true, store.fullCard, store.ttl); Link.refresh()
                 if (km != 0) {
                     val at = whereAmI(ctx)
                     if (at == null) { note = "Turn on Location and allow it, then try again."; busy = false; return@launch }
@@ -146,14 +148,23 @@ private fun OnlineNear(store: Store, onPick: (Person) -> Unit) {
         }
     }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { look() }
+    fun search() {
+        if (km == 0 || canLocate(ctx)) look()
+        else ask.launch(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION))
+    }
+    // Someone who chose to be shown sees the list straight away.
+    LaunchedEffect(Unit) { if (store.showNearby && (km == 0 || canLocate(ctx))) look() }
     Column(Modifier.fillMaxWidth().glass(18).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Find people online", color = Color.White, fontWeight = FontWeight.SemiBold)
-        Choices(listOf("1 km", "2 km", "5 km", "Worldwide"), ranges.indexOf(km)) { km = ranges[it]; people = emptyList(); note = "" }
-        BigButton(if (busy) "Searching…" else "Search") {
-            if (km == 0 || canLocate(ctx)) look()
-            else ask.launch(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION))
+        Choices(listOf("🟢 Show me", "🙈 Hide me"), if (store.showNearby) 0 else 1) {
+            store.setNearby(it == 0, store.fullCard, store.ttl); Link.refresh()
+            if (it == 0) search() else { people = emptyList(); note = ""; Cloud.hide() }
         }
-        Text("Searching also shows your profile to others. Turn it off in Orbit settings.", color = Dim, fontSize = 12.sp)
+        if (store.showNearby) {
+            Choices(listOf("1 km", "2 km", "5 km", "Worldwide"), ranges.indexOf(km)) { km = ranges[it]; people = emptyList(); note = "" }
+            BigButton(if (busy) "Searching…" else "Search") { search() }
+            Text("You stay on this list even after closing the app, until you choose Hide me.", color = Dim, fontSize = 12.sp)
+        } else Text("You are hidden: nobody can find you, and you cannot see the list.", color = Dim, fontSize = 12.sp)
         if (note.isNotEmpty()) Text(note, color = Pop, fontSize = 13.sp)
     }
     people.forEach { p -> ShortCard(store, p) { onPick(p) } }

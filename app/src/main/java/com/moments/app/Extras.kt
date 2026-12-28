@@ -51,6 +51,7 @@ fun LinkCard(link: String) {
     val ctx = LocalContext.current
     val m = instagram.find(link)
     var play by remember(link) { mutableStateOf(true) }
+    var full by remember(link) { mutableStateOf(false) }
     Box(Modifier.padding(top = 8.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0x33000000))) {
         if (m != null && play) {
             val url = "https://www.instagram.com/${if (m.groupValues[1] == "p") "p" else "reel"}/${m.groupValues[2]}/embed/"
@@ -58,20 +59,49 @@ fun LinkCard(link: String) {
                 WebView(c).apply {
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
+                    settings.mediaPlaybackRequiresUserGesture = false
+                    // Instagram gives in-app web views less than it gives the browser.
+                    settings.userAgentString = settings.userAgentString.replace("; wv", "").replace(Regex("Version/\\S+ "), "")
                     webViewClient = object : WebViewClient() {
                         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true
                     }
                     loadUrl(url)
                 }
             }, onRelease = { it.destroy() })
-            // Some reels cannot be shown outside Instagram, so there is always a way to open them there.
-            if (m != null && play) Text("Open in Instagram ↗", Modifier.align(Alignment.BottomCenter).padding(10.dp).clip(RoundedCornerShape(20.dp))
-                .background(Color(0xE6120717)).clickable { open(ctx, link) }.padding(horizontal = 16.dp, vertical = 8.dp), color = Pop, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            // When the small card refuses to play, the reel's own page opens full screen, still inside Moments.
+            Text("▶ Play here", Modifier.align(Alignment.BottomCenter).padding(10.dp).clip(RoundedCornerShape(20.dp))
+                .background(Color(0xE6120717)).clickable { full = true }.padding(horizontal = 18.dp, vertical = 8.dp), color = Pop, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            if (full) Reel("https://www.instagram.com/${if (m.groupValues[1] == "p") "p" else "reel"}/${m.groupValues[2]}/") { full = false }
         } else Column(Modifier.fillMaxWidth().clickable { if (m != null) play = true else open(ctx, link) }.padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(Icons.Default.PlayCircle, null, Modifier.size(52.dp), tint = Pop)
             Text(if (m != null) "Instagram • tap to play" else "Open link", color = Color.White)
         }
         Text("Moments ✦", Modifier.align(Alignment.TopEnd).padding(8.dp).background(Color(0x99120717), RoundedCornerShape(10.dp)).padding(horizontal = 8.dp, vertical = 3.dp), color = Pop, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun Reel(url: String, close: () -> Unit) {
+    Dialog(close, DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
+            AndroidView(modifier = Modifier.fillMaxSize(), factory = { c ->
+                WebView(c).apply {
+                    settings.javaScriptEnabled = true
+                    settings.domStorageEnabled = true
+                    settings.mediaPlaybackRequiresUserGesture = false
+                    settings.userAgentString = settings.userAgentString.replace("; wv", "").replace(Regex("Version/\\S+ "), "")
+                    webViewClient = object : WebViewClient() {
+                        // Only Instagram's own pages; links that would leave for another app are ignored.
+                        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) =
+                            request.url.scheme != "https" || request.url.host?.let { it == "instagram.com" || it.endsWith(".instagram.com") } != true
+                    }
+                    loadUrl(url)
+                }
+            }, onRelease = { it.destroy() })
+            Text("✕  Moments ✦", Modifier.align(Alignment.TopEnd).padding(14.dp).clip(RoundedCornerShape(20.dp)).background(Color(0xE6120717))
+                .clickable(onClick = close).padding(horizontal = 14.dp, vertical = 8.dp), color = Pop, fontWeight = FontWeight.Bold)
+        }
     }
 }
 

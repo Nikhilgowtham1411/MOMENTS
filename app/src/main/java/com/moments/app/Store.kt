@@ -58,7 +58,7 @@ data class CardStyle(
 
 data class Post(val id: Long, val author: String, val text: String, val photo: String = "", val likes: Int = 0, val liked: Boolean = false, val mine: Boolean = false, val authorId: String = "", val link: String = "")
 data class Msg(val mine: Boolean, val text: String, val at: Long = System.currentTimeMillis(), val id: Long = at, val react: String = "", val photo: String = "", val link: String = "")
-data class Story(val id: Long, val authorId: String, val author: String, val photo: String, val song: String = "", val mine: Boolean = false, val filter: Int = 0)
+data class Story(val id: Long, val authorId: String, val author: String, val photo: String, val song: String = "", val mine: Boolean = false, val filter: Int = 0, val gif: String = "", val gx: Float = 0.5f, val gy: Float = 0.5f)
 data class Comment(val name: String, val text: String)
 /** A group. Online ones are calls whose [where] is a link the app makes itself; offline ones keep a place there. */
 data class Event(val id: String, val title: String, val online: Boolean, val where: String, val host: String, val mine: Boolean = false, val video: Boolean = false, val open: Boolean = true) {
@@ -109,14 +109,21 @@ class Store(private val ctx: Context) {
     val notes = mutableStateListOf<String>()
     var unread by mutableStateOf(p.getInt("unread", 0)); private set
     var showNearby by mutableStateOf(p.getBoolean("showNearby", false)); private set
-    var fullCard by mutableStateOf(p.getBoolean("fullCard", false)); private set
+    var fullCard by mutableStateOf(p.getBoolean("fullCard", true)); private set
     var ttl by mutableStateOf(p.getInt("ttl", 120)); private set
     val interests = mutableStateListOf<String>()
     val friends = mutableStateListOf<String>()
+    /** People whose requests and messages make no notification. */
+    val silenced = mutableStateListOf<String>()
+    fun silence(id: String, yes: Boolean) {
+        if (yes) { if (id !in silenced) silenced.add(id) } else silenced.remove(id)
+        p.edit().putStringSet("silenced", silenced.toSet()).apply()
+    }
 
     init {
         following.addAll(p.getStringSet("following", emptySet())!!)
         friends.addAll(p.getStringSet("friends", emptySet())!!)
+        silenced.addAll(p.getStringSet("silenced", emptySet())!!)
         interests.addAll(p.getStringSet("interests", setOf("Movies", "Music"))!!)
         runCatching { val a = JSONArray(p.getString("notes", "[]")); for (i in 0 until a.length()) notes.add(a.getString(i)) }
         blocked.addAll(p.getStringSet("blocked", emptySet())!!)
@@ -209,10 +216,10 @@ class Store(private val ctx: Context) {
     /** Forgets everything that belongs to one account. */
     fun clearContent() {
         posts.clear(); chats.clear(); stories.clear(); peers.clear(); comments.clear(); events.clear(); saved.clear()
-        following.clear(); friends.clear(); accepted.clear(); blocked.clear(); notes.clear()
+        following.clear(); friends.clear(); accepted.clear(); blocked.clear(); notes.clear(); silenced.clear()
         plan = null; unread = 0; showNearby = false; card = CardStyle()
         val e = p.edit().putBoolean("samples", false)
-        listOf("posts", "chats", "stories", "peers", "comments", "events", "saved", "following", "friends", "accepted", "blocked", "notes",
+        listOf("posts", "chats", "stories", "peers", "comments", "events", "saved", "following", "friends", "accepted", "blocked", "notes", "silenced",
             "unread", "card", "showNearby", "met", "metWith", "likers", "hidden", "gone").forEach { e.remove(it) }
         met = 0
         e.apply()
@@ -249,7 +256,7 @@ class Store(private val ctx: Context) {
         interestsExtra.addAll(p.getStringSet("custom", emptySet())!!)
         runCatching {
             val a = JSONArray(p.getString("stories", "[]"))
-            for (i in 0 until a.length()) a.getJSONObject(i).let { stories.add(Story(it.getLong("id"), it.getString("u"), it.getString("a"), it.getString("p"), it.optString("s"), it.optBoolean("m"), it.optInt("f"))) }
+            for (i in 0 until a.length()) a.getJSONObject(i).let { stories.add(Story(it.getLong("id"), it.getString("u"), it.getString("a"), it.getString("p"), it.optString("s"), it.optBoolean("m"), it.optInt("f"), it.optString("g"), it.optDouble("gx", 0.5).toFloat(), it.optDouble("gy", 0.5).toFloat())) }
         }
         runCatching {
             val a = JSONArray(p.getString("events", "[]"))
@@ -282,12 +289,12 @@ class Store(private val ctx: Context) {
     }
     fun removeStory(s: Story) {
         stories.remove(s)
-        listOf(s.photo, s.song).filter { it.isNotEmpty() }.forEach { File(it).delete() }
+        listOf(s.photo, s.song, s.gif).filter { it.isNotEmpty() }.forEach { File(it).delete() }
         saveStories()
     }
     private fun saveStories() {
         val a = JSONArray()
-        stories.filter { !it.authorId.startsWith("sample") }.forEach { a.put(JSONObject().put("id", it.id).put("u", it.authorId).put("a", it.author).put("p", it.photo).put("s", it.song).put("m", it.mine).put("f", it.filter)) }
+        stories.filter { !it.authorId.startsWith("sample") }.forEach { a.put(JSONObject().put("id", it.id).put("u", it.authorId).put("a", it.author).put("p", it.photo).put("s", it.song).put("m", it.mine).put("f", it.filter).put("g", it.gif).put("gx", it.gx.toDouble()).put("gy", it.gy.toDouble())) }
         p.edit().putString("stories", a.toString()).apply()
     }
 

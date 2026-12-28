@@ -23,6 +23,7 @@ object Shared {
         store = it
         Link.attach(ctx.applicationContext, it)
         Cloud.attach(ctx.applicationContext, it)
+        Calls.attach(ctx)
     }
 }
 

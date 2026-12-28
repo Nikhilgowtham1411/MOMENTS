@@ -57,7 +57,8 @@ fun Movie(store: Store, onBack: () -> Unit, onPerson: (String) -> Unit, onChat: 
         } else if (mine == null) {
             Field(movie, "Movie") { movie = it.take(60) }
             Field(theatre, "Theatre") { theatre = it.take(60) }
-            Field(time, "Show time") { time = it.take(30) }
+            Text("Show time", color = Dim)
+            ShowTime(time) { time = it }
             Text("Who can invite me", color = Dim)
             Choices(listOf("Anyone", "Women only", "Men only"), who) { who = it }
             BigButton("Go Open 🍿") {
@@ -68,6 +69,22 @@ fun Movie(store: Store, onBack: () -> Unit, onPerson: (String) -> Unit, onChat: 
             Text(if (Link.running) "Your card is open for this show. Invites pop up here." else "Go live above so that people can see this.", color = Color.White)
             TextButton({ store.plan = null; Link.hello() }) { Text("Close my card", color = Rose) }
         }
+    }
+}
+
+private fun ampm(hour: Int, minute: Int): String {
+    val h = if (hour % 12 == 0) 12 else hour % 12
+    return (if (minute == 0) "$h" else "$h:%02d".format(minute)) + if (hour < 12) " am" else " pm"
+}
+
+/** The usual show times, or any other from the phone's clock. */
+@Composable
+private fun ShowTime(picked: String, onPick: (String) -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val usual = listOf("11 am", "2 pm", "6 pm", "9 pm")
+    Choices(usual + if (picked.isNotEmpty() && picked !in usual) picked else "Other…", if (picked.isEmpty()) -1 else usual.indexOf(picked).let { if (it < 0) usual.size else it }) { i ->
+        if (i < usual.size) onPick(usual[i])
+        else android.app.TimePickerDialog(ctx, { _, h, m -> onPick(ampm(h, m)) }, 18, 0, false).show()
     }
 }
 

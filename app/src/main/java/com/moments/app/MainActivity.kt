@@ -46,6 +46,8 @@ class MainActivity : ComponentActivity() {
             MaterialTheme(darkColorScheme(primary = Pop, onPrimary = Ink, background = Ink, surface = Panel, onSurface = Color.White), typography = appTypography()) {
                 Surface(Modifier.fillMaxSize(), color = Ink, contentColor = Color.White) {
                     Box(Modifier.fillMaxSize().backdrop(store.card)) { App(store) }
+                    LaunchLayer()
+                    CallLayer()
                     UpdatePrompt()
                 }
             }
@@ -57,13 +59,14 @@ class MainActivity : ComponentActivity() {
         Inbox.read(this, intent, Link.current())
     }
 
-    override fun onStart() { super.onStart(); Link.visible(true) }
+    override fun onStart() { super.onStart(); Link.visible(true); Pulse.start(applicationContext) }
     override fun onStop() { Link.visible(false); super.onStop() }
 }
 
 /** Routes: home, chats, nearby, moments, me, activity, movie, chat:<name>, card:<name> */
 @Composable
 private fun App(store: Store) {
+    val context = androidx.compose.ui.platform.LocalContext.current.applicationContext
     var splash by rememberSaveable { mutableStateOf(true) }
     var stack by rememberSaveable { mutableStateOf(listOf("home")) }
     val holder = rememberSaveableStateHolder()
@@ -85,10 +88,13 @@ private fun App(store: Store) {
                 SharedIn(store) { go(it) }
                 LaunchedEffect(Unit) { Link.refresh() }
                 LaunchedEffect(Unit) { Cloud.keepUp() }
+                LaunchedEffect(Cloud.on) { if (Cloud.on) Pulse.start(context) }
+                KeepAwake()
                 LaunchedEffect(Link.openNow) { Link.openNow?.let { Link.openNow = null; go("chat:$it") } }
-                Link.incoming.firstOrNull()?.let { ask -> Invite(store, ask) }
+                // Phone to phone requests have no rocket to wait in, so they still ask straight away.
+                Link.incoming.firstOrNull { !Cloud.isCloud(it.id) }?.let { ask -> Invite(store, ask) }
                 Scaffold(containerColor = Color.Transparent, contentColor = Color.White, bottomBar = {
-                    if (route in tabs.map { it.first }) Dock(tabs, route, ::tab)
+                    if (route in tabs.map { it.first }) Dock(tabs, route, waitingRequests(store).size, ::tab)
                 }) { pad ->
                     AnimatedContent(route, Modifier.padding(pad).consumeWindowInsets(pad).imePadding(), transitionSpec = {
                         fadeIn(tween(160)) togetherWith fadeOut(tween(90))
@@ -102,7 +108,7 @@ private fun App(store: Store) {
                                 r == "moments" -> Hub(store, { go("movie") }, { go("activity") }, { go("events") })
                                 r == "events" -> Events(store, ::back)
                                 r == "explore" -> Explore(store, ::back, ::person) { go("chat:$it") }
-                                r == "me" -> CardWeb(store, null, { go("create") }) { go("activity") }
+                                r == "me" -> Box(Modifier.fillMaxSize()) { CardWeb(store, null, { go("create") }) { go("activity") }; CardSong(null) }
                                 r == "activity" -> ActivityScreen(store, ::back, ::person)
                                 r == "movie" -> Movie(store, ::back, ::person) { go("chat:$it") }
                                 r.startsWith("chat:") -> r.removePrefix("chat:").let { n -> ChatThread(store, n, ::back) { person(n) } }
@@ -118,7 +124,7 @@ private fun App(store: Store) {
 
 /** Floating glass dock with Nearby raised in the middle. */
 @Composable
-private fun Dock(tabs: List<Triple<String, String, androidx.compose.ui.graphics.vector.ImageVector>>, route: String, onTab: (String) -> Unit) {
+private fun Dock(tabs: List<Triple<String, String, androidx.compose.ui.graphics.vector.ImageVector>>, route: String, requests: Int, onTab: (String) -> Unit) {
     Row(Modifier.navigationBarsPadding().padding(horizontal = 18.dp, vertical = 6.dp).fillMaxWidth()
         .background(Color(0xE61A0A22), RoundedCornerShape(36.dp)).border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(36.dp)).padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically) {
@@ -129,10 +135,34 @@ private fun Dock(tabs: List<Triple<String, String, androidx.compose.ui.graphics.
                 Box(Modifier.size(if (big) 40.dp else 28.dp).clip(CircleShape)
                     .background(if (big) Brush.linearGradient(listOf(Color(0xFFFFC9A8), Color(0xFFFF6F91))) else SolidColor(if (on) Color(0x33FFB08F) else Color.Transparent)),
                     contentAlignment = Alignment.Center) { Icon(icon, label, Modifier.size(20.dp), tint = if (big) Ink else if (on) Pop else Dim) }
+                if (big && requests > 0) Text("✈ $requests", color = Pop, fontSize = 9.sp, maxLines = 1)
                 Text(label, color = if (on) Pop else Dim, fontSize = 10.sp, maxLines = 1)
             }
         }
     }
+}
+
+/** Phones close apps to save battery; this asks once to let Moments keep waiting for messages. */
+@Composable
+private fun KeepAwake() {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val prefs = remember { ctx.getSharedPreferences("awake", android.content.Context.MODE_PRIVATE) }
+    var ask by remember {
+        mutableStateOf(Cloud.on && !prefs.getBoolean("asked", false) && !ctx.getSystemService(android.os.PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName))
+    }
+    if (!ask) return
+    fun done() { prefs.edit().putBoolean("asked", true).apply(); ask = false }
+    AlertDialog(onDismissRequest = ::done, containerColor = Sheet, title = { Text("Messages when the app is closed") },
+        text = { Text("Allow Moments to run in the background, so that messages and calls reach you. On some phones also set Battery to Unrestricted and allow Auto-launch in app settings.") },
+        confirmButton = {
+            TextButton({
+                done()
+                @android.annotation.SuppressLint("BatteryLife")
+                val i = Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, android.net.Uri.parse("package:" + ctx.packageName))
+                runCatching { ctx.startActivity(i) }
+            }) { Text("Allow", color = Pop) }
+        },
+        dismissButton = { TextButton(::done) { Text("Not now", color = Dim) } })
 }
 
 /** Someone nearby wants to chat; shown on whichever screen is open. */

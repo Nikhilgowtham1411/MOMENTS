@@ -1,0 +1,151 @@
+// Second Worker over the same D1: message keys, encrypted chat, in-app call signalling and the demo accounts.
+function main() {
+const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
+const str = (v, max) => typeof v === "string" ? v.slice(0, max) : "";
+const hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, "0")).join("");
+const sha = async s => hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)));
+const q = (env, sql, ...a) => env.DB.prepare(sql).bind(...a);
+const friends = async (env, a, b) => !!await q(env, "SELECT 1 x FROM links WHERE a=min(?1,?2) AND b=max(?1,?2) AND state=1", a, b).first();
+
+const api = {
+  async key(env, me, b) {
+    const pub = str(b.pub, 200);
+    if (/^[A-Za-z0-9+/=]{80,200}$/.test(pub)) await q(env, "INSERT INTO keys(uid,pub) VALUES(?1,?2) ON CONFLICT(uid) DO UPDATE SET pub=?2", me, pub).run();
+    const of = Number(b.of) || me;
+    const k = await q(env, "SELECT pub FROM keys WHERE uid=?", of).first();
+    const u = await q(env, "SELECT visible,full FROM users WHERE id=?", me).first();
+    return json({ pub: k ? k.pub : "", visible: !!u.visible, full: !!u.full });
+  },
+  async message(env, me, b) {
+    const to = Number(b.to) || 0, text = str(b.text, 7000), media = str(b.media, 32);
+    if (!await friends(env, me, to)) return json({ error: "They have not accepted your request" }, 403);
+    if (!text.startsWith("e1:") || (media && !/^[0-9a-f]{32}$/.test(media))) return json({ error: "Bad message" }, 400);
+    await q(env, "INSERT INTO messages(sender,recipient,text,link,media,at) VALUES(?,?,?,'',?,?)", me, to, text, media, Date.now()).run();
+    return json({});
+  },
+  async signal(env, me, b) {
+    const to = Number(b.to) || 0, type = str(b.type, 8), call = str(b.call, 32), data = str(b.data, 30000);
+    if (!await friends(env, me, to)) return json({ error: "Calls work after your request is accepted" }, 403);
+    if (!["offer", "answer", "end"].includes(type) || !/^[a-z0-9]{8,32}$/.test(call)) return json({ error: "Bad call" }, 400);
+    await q(env, "DELETE FROM signals WHERE at<?", Date.now() - 120000).run();
+    await q(env, "INSERT INTO signals(sender,recipient,call,type,video,data,at) VALUES(?,?,?,?,?,?,?)", me, to, call, type, b.video ? 1 : 0, data, Date.now()).run();
+    return json({});
+  },
+  // A call rings for 45 seconds unless it is ended or answered.
+  async ring(env, me) {
+    const r = await q(env, `SELECT s.sender,s.call,s.video,u.name FROM signals s JOIN users u ON u.id=s.sender WHERE s.recipient=?1 AND s.type='offer' AND s.at>?2
+      AND NOT EXISTS(SELECT 1 FROM signals e WHERE e.call=s.call AND e.type IN ('end','answer')) ORDER BY s.id DESC LIMIT 1`, me, Date.now() - 45000).first();
+    return json(r ? { from: r.sender, call: r.call, video: !!r.video, name: r.name } : {});
+  },
+  async take(env, me, b) {
+    const rows = (await q(env, "SELECT type,data FROM signals WHERE recipient=? AND call=? ORDER BY id", me, str(b.call, 32)).all()).results;
+    return json({ signals: rows });
+  },
+  // Keeps someone who chose to be shown on the Near me list while the app is closed.
+  async beat(env, me) { await q(env, "UPDATE users SET seen=? WHERE id=? AND visible=1", Date.now(), me).run(); return json({}); },
+  async seen(env, me, b) {
+    const owner = Number(b.owner) || 0, cid = Number(b.id) || 0, react = str(b.react, 8);
+    if (owner !== me && await q(env, "SELECT 1 x FROM stories WHERE uid=? AND cid=?", owner, cid).first())
+      await q(env, "INSERT INTO views(owner,cid,uid,react,at) VALUES(?1,?2,?3,?4,?5) ON CONFLICT(owner,cid,uid) DO UPDATE SET react=CASE WHEN ?4='' THEN react ELSE ?4 END", owner, cid, me, react, Date.now()).run();
+    return json({});
+  },
+  // Only the person who posted a moment can ask who saw it.
+  async views(env, me, b) {
+    const rows = (await q(env, "SELECT u.name,v.react FROM views v JOIN users u ON u.id=v.uid WHERE v.owner=? AND v.cid=? ORDER BY v.at DESC LIMIT 100", me, Number(b.id) || 0).all()).results;
+    return json({ views: rows });
+  },
+  async storyx(env, me, b) {
+    const cid = Number(b.id) || 0, gif = str(b.gif, 32), song = str(b.song, 500);
+    if ((gif && !/^[0-9a-f]{32}$/.test(gif)) || (song && !song.startsWith("https://"))) return json({ error: "Bad moment" }, 400);
+    await q(env, "DELETE FROM storyx WHERE at<?", Date.now() - 86400000).run();
+    await q(env, "INSERT OR REPLACE INTO storyx(uid,cid,gif,x,y,song,at) VALUES(?,?,?,?,?,?,?)", me, cid, gif, Number(b.x) || 0, Number(b.y) || 0, song, Date.now()).run();
+    return json({});
+  },
+  async stories(env) {
+    return json({ stories: (await q(env, "SELECT uid,cid,gif,x,y,song FROM storyx WHERE at>? ORDER BY at DESC LIMIT 60", Date.now() - 86400000).all()).results });
+  },
+  // The song on an ID card: set mine, or read someone's.
+  async card(env, me, b) {
+    if (typeof b.url === "string") {
+      const url = str(b.url, 500);
+      if (url && !url.startsWith("https://")) return json({ error: "Bad song" }, 400);
+      await q(env, "INSERT OR REPLACE INTO songs(uid,url,title) VALUES(?,?,?)", me, url, str(b.title, 100)).run();
+    }
+    const r = await q(env, "SELECT url,title FROM songs WHERE uid=?", Number(b.of) || me).first();
+    return json(r || { url: "", title: "" });
+  },
+  async ice(env) {
+    const plain = [{ urls: ["stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"] }];
+    if (!env.TURN_ID) return json({ iceServers: plain });
+    const r = await fetch(`https://rtc.live.cloudflare.com/v1/turn/keys/${env.TURN_ID}/credentials/generate-ice-servers`,
+      { method: "POST", headers: { authorization: "Bearer " + env.TURN_SECRET, "content-type": "application/json" }, body: JSON.stringify({ ttl: 7200 }) });
+    return json(r.ok ? await r.json() : { iceServers: plain });
+  },
+};
+
+// Fills the four test accounts once: pictures, posts, and accepted requests between all of them.
+async function seed(env) {
+  const first = await q(env, "INSERT OR IGNORE INTO rates(k,n,at) VALUES('seed',1,?)", Date.now()).run();
+  if (!first.meta.changes) return;
+  const base = "https://raw.githubusercontent.com/Nikhilgowtham1411/moments/main/app/src/main/assets/demo/";
+  const users = (await q(env, "SELECT id,username FROM users WHERE username IN ('maya','nikhil','maraiah','vijay')").all()).results;
+  const add = async (uid, file) => {
+    const r = await fetch(base + file);
+    if (!r.ok) return "";
+    const data = await r.arrayBuffer();
+    if (data.byteLength > 1500000) return "";
+    const id = hex(crypto.getRandomValues(new Uint8Array(16)));
+    await q(env, "INSERT INTO media(id,uid,mime,size,data,at) VALUES(?,?,'image/jpeg',?,?,?)", id, uid, data.byteLength, data, Date.now()).run();
+    return id;
+  };
+  const plan = {
+    maya: ["story2.jpg", "Coffee, work and a little peace ☕", "post.jpg", "Movies,Music,Travel", "Chasing good evenings"],
+    nikhil: ["train.jpg", "Window seat, good songs, long way home 🚆", "train.jpg", "Movies,Tech,Travel", "Building Moments"],
+    maraiah: ["chai.jpg", "Evening chai, anyone?", "chai.jpg", "Food,Music,Cricket", "Chai first, plans later"],
+    vijay: ["cinema.jpg", "Two seats left in our row 🍿", "cinema.jpg", "Movies,Gaming,Cricket", "First day first show"],
+  };
+  let n = 0;
+  for (const u of users) {
+    const [face, text, pic, tags, vibe] = plan[u.username];
+    const avatar = await add(u.id, face), photo = await add(u.id, pic);
+    await q(env, "UPDATE users SET photo=?,interests=?,vibe=?,full=1,visible=1,seen=? WHERE id=?", avatar, tags, vibe, Date.now(), u.id).run();
+    const moment = await add(u.id, pic);
+    if (moment) await q(env, "INSERT OR IGNORE INTO stories(uid,cid,photo,song,filter,at) VALUES(?,?,?,'',?,?)", u.id, Date.now() - n, moment, n % 2, Date.now()).run();
+    if (photo) await q(env, "INSERT OR IGNORE INTO posts(uid,cid,text,link,media,at) VALUES(?,?,?,'',?,?)", u.id, Date.now() - 60000 * ++n, text, photo, Date.now() - 60000 * n).run();
+  }
+  for (const a of users) for (const b of users) if (a.id < b.id)
+    await q(env, "INSERT INTO links(a,b,asker,kind,state,friend_a,friend_b,at) VALUES(?,?,?,'hi',1,1,1,?) ON CONFLICT(a,b) DO UPDATE SET state=1,friend_a=1,friend_b=1", a.id, b.id, a.id, Date.now()).run();
+}
+
+return {
+  async fetch(req, env) {
+    try {
+      const path = new URL(req.url).pathname.slice(1);
+      const token = (req.headers.get("authorization") || "").replace("Bearer ", "");
+      const me = token && await q(env, "SELECT uid FROM sessions WHERE token=?", await sha(token)).first();
+      if (!me) return json({ error: "Please log in again" }, 401);
+      await seed(env);
+      if (req.method !== "POST") return json({ error: "Not found" }, 404);
+      // Encrypted chat photos: the server only ever holds scrambled bytes.
+      if (path === "blob") {
+        const data = await req.arrayBuffer();
+        if (!data.byteLength || data.byteLength > 700000) return json({ error: "File too large" }, 413);
+        const used = await q(env, "SELECT COALESCE(SUM(size),0) total, COALESCE(SUM(CASE WHEN uid=? THEN size END),0) mine FROM media", me.uid).first();
+        if (used.mine > 30000000 || used.total > 420000000) return json({ error: "Storage is full" }, 507);
+        const id = hex(crypto.getRandomValues(new Uint8Array(16)));
+        await q(env, "INSERT INTO media(id,uid,mime,size,data,at) VALUES(?,?,'application/octet-stream',?,?,?)", id, me.uid, data.byteLength, data, Date.now()).run();
+        return json({ id });
+      }
+      const text = await req.text();
+      if (text.length > 40000) return json({ error: "Too large" }, 413);
+      let body = {};
+      try { body = JSON.parse(text || "{}") || {}; } catch { return json({ error: "Bad request" }, 400); }
+      return Object.hasOwn(api, path) ? await api[path](env, me.uid, body) : json({ error: "Not found" }, 404);
+    } catch (e) {
+      console.error(e);
+      return json({ error: "Server error" }, 500);
+    }
+  },
+};
+}
+export default main();

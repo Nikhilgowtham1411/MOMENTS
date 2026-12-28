@@ -1,0 +1,66 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<style>
+*{margin:0;padding:0;box-sizing:border-box}html,body{height:100%;background:#14060f;color:#fff;font-family:sans-serif;overflow:hidden}
+video{position:absolute;object-fit:cover;background:#14060f}
+#remote{inset:0;width:100%;height:100%}
+#local{right:14px;top:70px;width:110px;height:160px;border-radius:18px;border:2px solid #ff9ec0;transform:scaleX(-1);z-index:2}
+#who{position:absolute;top:18px;left:0;right:0;text-align:center;z-index:3;text-shadow:0 1px 6px #000}
+#who b{font-size:22px;display:block}#who span{font-size:13px;opacity:.8}
+#face{position:absolute;left:50%;top:38%;width:130px;height:130px;margin:-65px 0 0 -65px;border-radius:50%;background:linear-gradient(135deg,#ffc9a8,#ff6f91);display:grid;place-items:center;font-size:54px;animation:p 1.6s infinite}
+@keyframes p{0%{box-shadow:0 0 0 0 rgba(255,143,176,.55)}100%{box-shadow:0 0 0 34px rgba(255,143,176,0)}}
+#bar{position:absolute;bottom:28px;left:0;right:0;display:flex;justify-content:center;gap:14px;z-index:3}
+button{width:60px;height:60px;border-radius:50%;border:1px solid rgba(255,255,255,.25);background:rgba(40,12,44,.85);color:#fff;font-size:12px}
+button.off{background:#fff;color:#2a0f14}#end{background:#e8455f}
+</style></head><body>
+<video id="remote" autoplay playsinline></video><video id="local" autoplay playsinline muted></video>
+<div id="face"></div>
+<div id="who"><b id="name"></b><span id="state">Connecting…</span></div>
+<div id="bar"><button id="mute">Mute</button><button id="spk">Speaker</button><button id="cam">Camera</button><button id="flip">Flip</button><button id="end">End</button></div>
+<script>
+const Q=new URLSearchParams(location.search),video=Q.get('video')==='1',caller=Q.get('caller')==='1';
+const $=id=>document.getElementById(id);
+$('name').textContent=Call.name();$('face').textContent=(Call.name()||'?')[0].toUpperCase();
+if(!video){$('local').style.display='none';$('remote').style.opacity=0;$('cam').style.display='none';$('flip').style.display='none'}
+let pc,stream,facing='user',speaker=video,seconds=0,timer;
+if(speaker)$('spk').classList.add('off');
+const state=t=>$('state').textContent=t;
+const gathered=()=>new Promise(done=>{if(pc.iceGatheringState==='complete')return done();const t=setTimeout(done,2500);pc.addEventListener('icegatheringstatechange',()=>{if(pc.iceGatheringState==='complete'){clearTimeout(t);done()}})});
+const pending=[];let prepared=false;
+window.onSignal=async(type,data)=>{
+  if(!prepared){pending.push([type,data]);return}
+  try{
+    if(type==='offer'&&!caller){await pc.setRemoteDescription(JSON.parse(data));await pc.setLocalDescription(await pc.createAnswer());await gathered();Call.signal('answer',JSON.stringify(pc.localDescription))}
+    else if(type==='answer'&&caller){await pc.setRemoteDescription(JSON.parse(data))}
+  }catch(e){state('Could not connect')}
+};
+(async()=>{
+  try{
+    stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true},video:video?{facingMode:facing,width:{ideal:640},height:{ideal:480}}:false});
+  }catch(e){state('Microphone or camera is not available');return}
+  pc=new RTCPeerConnection({iceServers:JSON.parse(Call.ice())});
+  stream.getTracks().forEach(t=>pc.addTrack(t,stream));
+  $('local').srcObject=stream;
+  pc.ontrack=e=>{$('remote').srcObject=e.streams[0]};
+  pc.onconnectionstatechange=()=>{
+    const s=pc.connectionState;
+    if(s==='connected'){if(video)$('face').style.display='none';if(!timer)timer=setInterval(()=>{seconds++;state(Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0'))},1000)}
+    else if(s==='failed'){state('Connection lost');setTimeout(()=>Call.end(),1500)}
+  };
+  prepared=true;
+  if(caller){state('Ringing…');await pc.setLocalDescription(await pc.createOffer());await gathered();Call.signal('offer',JSON.stringify(pc.localDescription))}
+  Call.ready();
+  for(const [t,d] of pending.splice(0))window.onSignal(t,d);
+})();
+$('mute').onclick=e=>{const t=stream&&stream.getAudioTracks()[0];if(!t)return;t.enabled=!t.enabled;e.target.classList.toggle('off',!t.enabled)};
+$('cam').onclick=e=>{const t=stream&&stream.getVideoTracks()[0];if(!t)return;t.enabled=!t.enabled;e.target.classList.toggle('off',!t.enabled)};
+$('spk').onclick=e=>{speaker=!speaker;Call.speaker(speaker);e.target.classList.toggle('off',speaker)};
+$('flip').onclick=async()=>{
+  if(!stream||!video)return;facing=facing==='user'?'environment':'user';
+  const old=stream.getVideoTracks()[0];old.stop();
+  const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:facing}});const t=s.getVideoTracks()[0];
+  stream.removeTrack(old);stream.addTrack(t);
+  const sender=pc.getSenders().find(x=>x.track&&x.track.kind==='video');if(sender)sender.replaceTrack(t);
+  $('local').style.transform=facing==='user'?'scaleX(-1)':'none';
+};
+$('end').onclick=()=>Call.end();
+</script></body></html>
