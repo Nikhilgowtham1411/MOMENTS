@@ -161,7 +161,7 @@ const api = {
       const u = await q(env, "SELECT u.username, u.gender, v.uid v, r.state FROM users u LEFT JOIN verified v ON v.uid=u.id LEFT JOIN reviews r ON r.uid=u.id WHERE u.id=?", id || 0).first();
       if (!u) continue;
       const woman = u.gender === "Woman";
-      out[id] = { username: u.username, woman, state: woman ? (u.state || 0) : (u.v ? 1 : 0) };
+      out[id] = { username: u.username, woman, state: u.state || (!woman && u.v ? 1 : 0) };
     }
     return json(out);
   },

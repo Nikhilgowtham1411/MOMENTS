@@ -17,8 +17,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.PI
+import kotlin.math.sin
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
@@ -28,15 +34,50 @@ fun Tag(id: String) {
     val mark = Cloud.badge(id)
     LaunchedEffect(id, mark == null) { if (mark == null) Cloud.loadBadge(id) }
     if (mark == null) return
-    val (label, color) = when (mark.state) {
-        1 -> (if (mark.woman) "✓ Verified woman" else "✓ Verified") to Color(0xFF5BE38B)
-        2 -> "⏳ Verification pending" to Color(0xFFFFD45A)
-        3 -> "✕ Not verified" to Color(0xFFFF6B6B)
-        else -> "Not checked" to Color(0xFFBBAAC4)
-    }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("@${mark.username}", color = Pop, fontSize = 12.sp, maxLines = 1)
-        Text(label, Modifier.clip(RoundedCornerShape(50)).background(Color(0xCC14060F)).padding(horizontal = 8.dp, vertical = 2.dp), color = color, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        Badge(mark.state, mark.woman)
+    }
+}
+
+/** Green shines, amber breathes, red shakes its head. */
+@Composable
+private fun Badge(state: Int, woman: Boolean) {
+    val (icon, label) = when (state) {
+        1 -> "✓" to if (woman) "Verified woman" else "Verified"
+        2 -> "⏳" to "Verification pending"
+        3 -> "✕" to "Not verified"
+        else -> "?" to "Not checked"
+    }
+    val colors = when (state) {
+        1 -> listOf(Color(0xFF12B76A), Color(0xFF3FE0C5))
+        2 -> listOf(Color(0xFFFFB020), Color(0xFFFFE066))
+        3 -> listOf(Color(0xFFE5264A), Color(0xFFFF6B5E))
+        else -> listOf(Color(0xFF6B5B7B), Color(0xFF9A8AAB))
+    }
+    val ink = if (state == 2) Color(0xFF3A2400) else Color.White
+    // Read only while drawing, so the text around it is not rebuilt every frame.
+    val time = rememberClock()
+    Row(Modifier.graphicsLayer {
+            val t = time.value
+            val beat = (t % 2400) / 2400f
+            if (state == 1 && beat < 0.2f) { val k = 1f + 0.12f * sin(beat / 0.2f * PI.toFloat()); scaleX = k; scaleY = k }
+            if (state == 2) alpha = 0.78f + 0.22f * sin(t / 300f)
+            if (state == 3 && beat < 0.25f) translationX = sin(beat * 100f) * 4.dp.toPx() * (1f - beat / 0.25f)
+        }
+        .clip(RoundedCornerShape(50)).background(Brush.horizontalGradient(colors))
+        .drawWithContent {
+            drawContent()
+            // A band of light sweeps across.
+            if (state != 0) {
+                val x = ((time.value % 2400) / 2400f * 2.6f - 0.8f) * size.width
+                drawRect(Brush.linearGradient(listOf(Color.Transparent, Color.White.copy(alpha = 0.55f), Color.Transparent), Offset(x, 0f), Offset(x + size.width * 0.35f, size.height)))
+            }
+        }
+        .padding(horizontal = 8.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        // The hourglass turns over now and then.
+        Text(icon, Modifier.graphicsLayer { if (state == 2) rotationZ = ((time.value % 1800) / 600f).coerceAtMost(1f) * 180f }, color = ink, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+        Text(label, color = ink, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
     }
 }
 
