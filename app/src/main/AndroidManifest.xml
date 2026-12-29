@@ -19,6 +19,8 @@
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28"/>
     <uses-feature android:name="android.hardware.camera.any" android:required="false"/>
     <application android:label="Moments" android:icon="@drawable/ic_app" android:theme="@style/AppTheme" android:allowBackup="false">
+        <!-- The face model comes from Google Play services instead of sitting inside the app. -->
+        <meta-data android:name="com.google.mlkit.vision.DEPENDENCIES" android:value="face"/>
         <activity android:name=".MainActivity" android:exported="true" android:windowSoftInputMode="adjustResize" android:launchMode="singleTask">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>

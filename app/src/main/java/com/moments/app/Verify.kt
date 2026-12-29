@@ -183,6 +183,7 @@ private fun Camera(check: Liveness, modifier: Modifier) {
                     val w = if (turn % 180 == 0) frame.width else frame.height
                     val h = if (turn % 180 == 0) frame.height else frame.width
                     detector.process(InputImage.fromMediaImage(picture, turn))
+                        .addOnFailureListener { check.hint = "Getting the face checker ready. Keep the internet on…" }
                         .addOnSuccessListener { check.look(it, w, h); if (check.posing) check.selfie = runCatching { small(frame.toBitmap(), turn) }.getOrDefault("") }
                         .addOnCompleteListener { frame.close() }
                 }
