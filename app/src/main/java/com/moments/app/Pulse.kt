@@ -43,12 +43,27 @@ class Pulse : Service() {
                     runCatching { Cloud.sync() }
                     if (tick % 30 == 29) runCatching { Cloud.refresh() }
                     if (tick % 30 == 0) runCatching { Cloud.beat() }
+                    if (tick % 40 == 5) runCatching { lookAround() }
                     tick++
                 }
-                delay(if (power.isInteractive) 8_000 else 25_000)
+                // Short enough that a 30 second ring is not missed.
+                delay(if (power.isInteractive) 6_000 else 12_000)
             }
         }
         return START_STICKY
+    }
+
+    /** Tells me once about each new person within 2 km, if I chose to be shown. */
+    private suspend fun lookAround() {
+        val store = Link.current()
+        if (!store.showNearby) return
+        val prefs = getSharedPreferences("near", Context.MODE_PRIVATE)
+        val told = prefs.getStringSet("told", emptySet())!!
+        val fresh = Cloud.nearby(2).filter { it.id !in told && it.id !in store.blocked && it.id !in store.accepted }
+        if (fresh.isEmpty()) return
+        prefs.edit().putStringSet("told", told + fresh.map { it.id }).apply()
+        val more = if (fresh.size > 1) " and ${fresh.size - 1} more are" else " is"
+        store.notify("${fresh[0].name}$more near you", "nearby")
     }
 
     override fun onDestroy() { scope.cancel(); super.onDestroy() }

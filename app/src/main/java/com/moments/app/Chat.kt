@@ -92,6 +92,8 @@ fun ChatThread(store: Store, id: String, onBack: () -> Unit, onPerson: () -> Uni
     fun send(t: String) { if (on && t.isNotBlank()) { Link.chat(id, t.trim()); text = "" } }
 
     Column(Modifier.fillMaxSize()) {
+    val here = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(id, store.chats[id]?.size) { Notes.clear(here, "chat:$id") }
         Row(Modifier.fillMaxWidth().background(Color(0x66120717)).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
             Row(Modifier.weight(1f).clickable(enabled = person.openCard || friend) { onPerson() }, verticalAlignment = Alignment.CenterVertically) {

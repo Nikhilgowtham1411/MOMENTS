@@ -41,7 +41,7 @@ class MainActivity : ComponentActivity() {
         val store = Shared.store(applicationContext)
         Notes.schedule(applicationContext)
         Updates.schedule(applicationContext)
-        if (savedInstanceState == null) Inbox.read(this, intent, store)
+        if (savedInstanceState == null) { Inbox.read(this, intent, store); Jump.read(intent) }
         setContent {
             MaterialTheme(darkColorScheme(primary = Pop, onPrimary = Ink, background = Ink, surface = Panel, onSurface = Color.White), typography = appTypography()) {
                 Surface(Modifier.fillMaxSize(), color = Ink, contentColor = Color.White) {
@@ -58,6 +58,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         Inbox.read(this, intent, Link.current())
+        Jump.read(intent)
     }
 
     override fun onStart() { super.onStart(); Rocket.opens++; Link.visible(true); Pulse.start(applicationContext) }
@@ -91,6 +92,11 @@ private fun App(store: Store) {
                 LaunchedEffect(Unit) { Cloud.keepUp() }
                 LaunchedEffect(Cloud.on) { if (Cloud.on) Pulse.start(context) }
                 KeepAwake()
+                HideWaitingLine()
+                LaunchedEffect(Jump.route) {
+                    val to = Jump.route
+                    if (to.isNotEmpty()) { Jump.route = ""; if (to in tabs.map { it.first }) tab(to) else go(to) }
+                }
                 LaunchedEffect(Link.openNow) { Link.openNow?.let { Link.openNow = null; go("chat:$it") } }
                 // Phone to phone requests have no rocket to wait in, so they still ask straight away.
                 Link.incoming.firstOrNull { !Cloud.isCloud(it.id) }?.let { ask -> Invite(store, ask) }
@@ -168,6 +174,29 @@ private fun KeepAwake() {
             }) { Text("Allow", color = Pop) }
         },
         dismissButton = { TextButton(::done) { Text("Not now", color = Dim) } })
+}
+
+/** Android needs a line in the shade while waiting; its own settings can switch that one line off. */
+@Composable
+private fun HideWaitingLine() {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val prefs = remember { ctx.getSharedPreferences("awake", android.content.Context.MODE_PRIVATE) }
+    var ask by remember { mutableStateOf(Cloud.on && !prefs.getBoolean("line", false)) }
+    if (!ask) return
+    fun done() { prefs.edit().putBoolean("line", true).apply(); ask = false }
+    AlertDialog(onDismissRequest = ::done, containerColor = Sheet, title = { Text("Keep your notifications clean") },
+        text = { Text("Turn off the switch on the next screen to hide the \"Moments is on\" line. Messages, calls and requests still arrive.") },
+        confirmButton = {
+            TextButton({
+                done()
+                ctx.getSystemService(android.app.NotificationManager::class.java)
+                    .createNotificationChannel(android.app.NotificationChannel("pulse", "Waiting for messages", android.app.NotificationManager.IMPORTANCE_MIN))
+                val i = Intent(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                    .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, ctx.packageName).putExtra(android.provider.Settings.EXTRA_CHANNEL_ID, "pulse")
+                runCatching { ctx.startActivity(i) }
+            }) { Text("Hide it", color = Pop) }
+        },
+        dismissButton = { TextButton(::done) { Text("Keep", color = Dim) } })
 }
 
 /** Someone nearby wants to chat; shown on whichever screen is open. */

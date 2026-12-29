@@ -324,7 +324,7 @@ object Link {
             val plan = o.optJSONObject("plan")?.let { Plan(it.optString("m").take(60), it.optString("th").take(60), it.optString("tm").take(30), it.optInt("who")) }
             val person = store.personFrom(id, o.put("photo", photo)).copy(plan = plan)
             store.putPeer(person)
-            if (greeted.add(id)) store.notify("${person.name} is nearby")
+            if (greeted.add(id)) store.notify("${person.name} is nearby", "nearby")
             return
         }
         val person = store.peers[id] ?: return
@@ -333,9 +333,9 @@ object Link {
             "ask" -> if (trusted) { send(id, msg("ok")); store.accept(id) }
                 else if (incoming.none { it.id == id } && incoming.size < 5) {
                     incoming.add(Ask(id, o.optString("kind")))
-                    store.notify("${person.name} wants to chat")
+                    store.notify("${person.name} wants to chat", "nearby")
                 }
-            "ok" -> if (asked.remove(id)) { store.accept(id); openNow = id; store.notify("${person.name} accepted") }
+            "ok" -> if (asked.remove(id)) { store.accept(id); openNow = id; store.notify("${person.name} accepted", "chat:$id") }
             "no" -> if (asked.remove(id)) store.notify("${person.name} declined")
             "msg" -> {
                 val text = o.optString("x").take(1000)
@@ -343,7 +343,7 @@ object Link {
                 val photo = if (trusted) savePicture(o.optString("ph"), "chat_${id}_$mid", 700_000) else ""
                 if (trusted && (text.isNotBlank() || photo.isNotEmpty())) {
                     store.send(id, Msg(false, text, id = mid, photo = photo, link = o.optString("k").take(300)))
-                    if (reading != id) store.notify("New message from ${person.name}")
+                    if (reading != id) store.notify("New message from ${person.name}", "chat:$id")
                 }
             }
             "friend" -> if (trusted && id !in store.friends) {

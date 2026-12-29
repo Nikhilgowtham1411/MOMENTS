@@ -431,11 +431,11 @@ object Cloud {
         prefs.edit().putString("sent", now).apply()
     }
 
-    private fun once(key: String, text: String) {
+    private fun once(key: String, text: String, route: String = "activity") {
         val told = prefs.getStringSet("told", emptySet())!!
         if (key in told) return
         prefs.edit().putStringSet("told", told + key).apply()
-        store.notify(text)
+        store.notify(text, route)
     }
 
     /** Chat requests and new messages. */
@@ -451,19 +451,19 @@ object Cloud {
             if (id in store.blocked) continue
             when (l.getInt("state")) {
                 0 -> if (l.getBoolean("mine")) { if (id !in Link.asked) Link.asked.add(id) }
-                    else if (Link.incoming.none { it.id == id }) { Link.incoming.add(Ask(id, l.getString("kind"))); if (id !in store.silenced) once("ask$id", "${store.nameOf(id)} wants to chat") }
+                    else if (Link.incoming.none { it.id == id }) { Link.incoming.add(Ask(id, l.getString("kind"))); if (id !in store.silenced) once("ask$id", "${store.nameOf(id)} wants to chat with you", "nearby") }
                 1 -> {
                     Link.incoming.removeAll { it.id == id }
                     if (id !in store.accepted) {
                         store.accept(id)
                         if (Link.asked.remove(id)) Link.openNow = id
-                        if (l.getBoolean("mine")) once("ok$id", "${store.nameOf(id)} accepted your request")
+                        if (l.getBoolean("mine")) once("ok$id", "${store.nameOf(id)} accepted your request", "chat:$id")
                     }
                     Link.asked.remove(id)
                     val mine = l.getBoolean("friendMe"); val theirs = l.getBoolean("friendThem")
                     if (mine && theirs) { Link.friendAsked.remove(id); Link.friendWaiting.remove(id); store.addFriend(id) }
                     else if (mine) { if (id !in Link.friendAsked) Link.friendAsked.add(id) }
-                    else if (theirs && id !in Link.friendWaiting) { Link.friendWaiting.add(id); once("friend$id", "${store.nameOf(id)} sent a friend request") }
+                    else if (theirs && id !in Link.friendWaiting) { Link.friendWaiting.add(id); once("friend$id", "${store.nameOf(id)} sent a friend request", "chat:$id") }
                 }
                 else -> Link.asked.remove(id)
             }
@@ -492,7 +492,7 @@ object Cloud {
                 }.getOrDefault("")
             } else if (file.isNotEmpty()) picture = runCatching { media(file) }.getOrDefault("")
             store.send(id, Msg(false, text, m.getLong("at"), photo = picture, link = link))
-            if (id !in store.silenced && (Link.reading != id || !Link.inFront)) store.notify("New message from ${store.nameOf(id)}")
+            if (id !in store.silenced && (Link.reading != id || !Link.inFront)) store.notify(if (text.isNotBlank()) text.take(120) else "Sent you something", "chat:$id", store.nameOf(id))
             since = m.getLong("id")
             prefs.edit().putLong("since", since).apply()
         }

@@ -44,6 +44,7 @@
         <service android:name=".Pulse" android:exported="false" android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Receives chat messages and calls while the app is closed"/>
         </service>
+        <receiver android:name=".CallNo" android:exported="false"/>
         <receiver android:name=".Boot" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED"/>

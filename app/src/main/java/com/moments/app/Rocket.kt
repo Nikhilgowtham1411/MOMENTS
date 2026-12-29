@@ -16,8 +16,15 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.PI
+import kotlin.math.atan2
+import kotlin.math.cos
 import kotlin.math.sin
 
 /** A folded paper plane pointing right, [w] wide. */
@@ -37,26 +44,74 @@ object Rocket {
     var opens by mutableStateOf(0)
 }
 
-/** The plane that takes off when a request is sent. */
+/** A point on a swoop from [a] to [b] that loops [loops] times on the way. */
+private fun swoop(a: Offset, b: Offset, p: Float, radius: Float, loops: Int): Offset {
+    val e = p * p * (3f - 2f * p)
+    val r = radius * sin(p * PI.toFloat())
+    val turn = p * loops * 2f * PI.toFloat()
+    return Offset(a.x + (b.x - a.x) * e + sin(turn) * r, a.y + (b.y - a.y) * e + (cos(turn) - 1f) * r * 0.8f)
+}
+
+/** The plane on that path, its glowing tail and the sparks it sheds. */
+private fun DrawScope.flight(a: Offset, b: Offset, p: Float, loops: Int, wing: Float) {
+    val radius = 70.dp.toPx()
+    var last = swoop(a, b, p, radius, loops)
+    for (i in 1..28) {
+        val back = p - i * 0.012f
+        if (back < 0f) break
+        val at = swoop(a, b, back, radius, loops)
+        val f = 1f - i / 29f
+        drawLine(Color(0xFFFF9EC0).copy(alpha = f), last, at, strokeWidth = 9.dp.toPx() * f, cap = StrokeCap.Round)
+        if (i % 3 == 0) spark(at + Offset(sin(i * 2.7f + p * 30f), cos(i * 1.9f + p * 30f)) * (16.dp.toPx() * (1f - f)), 5.dp.toPx() * f, sparkColors[i % 3], f)
+        last = at
+    }
+    val here = swoop(a, b, p, radius, loops)
+    val ahead = swoop(a, b, (p + 0.012f).coerceAtMost(1f), radius, loops) - swoop(a, b, (p - 0.012f).coerceAtLeast(0f), radius, loops)
+    drawCircle(Brush.radialGradient(listOf(Color(0x88FFC9A8), Color.Transparent), here, wing), wing, here)
+    translate(here.x, here.y) { rotate(atan2(ahead.y, ahead.x) * 180f / PI.toFloat(), Offset.Zero) { paper(wing) } }
+}
+
+private val sparkColors = listOf(Color(0xFFFFD45A), Color(0xFFFF9EC0), Color.White)
+
+/** A four pointed twinkle. */
+private fun DrawScope.spark(at: Offset, r: Float, color: Color, alpha: Float) {
+    if (r <= 0f) return
+    val a = alpha.coerceIn(0f, 1f)
+    drawLine(color.copy(alpha = a), at - Offset(r, 0f), at + Offset(r, 0f), strokeWidth = r * 0.3f, cap = StrokeCap.Round)
+    drawLine(color.copy(alpha = a), at - Offset(0f, r), at + Offset(0f, r), strokeWidth = r * 0.3f, cap = StrokeCap.Round)
+}
+
+/** Two rings and a shower of twinkles; [q] runs from 0 to 1. */
+private fun DrawScope.boom(at: Offset, q: Float) {
+    if (q <= 0f || q >= 1f) return
+    val out = 1f - (1f - q) * (1f - q)
+    for (i in 0..1) drawCircle(sparkColors[i].copy(alpha = 1f - q), (30 + 80 * i).dp.toPx() * out, at, style = Stroke(5.dp.toPx() * (1f - q)))
+    for (i in 0 until 16) {
+        val angle = i * 2f * PI.toFloat() / 16
+        spark(at + Offset(cos(angle), sin(angle)) * ((50 + (i % 3) * 25).dp.toPx() * out), 8.dp.toPx() * (1f - q), sparkColors[i % 3], 1f - q)
+    }
+}
+
+/** The plane that takes off when a request is sent: a pull back, two loops and away. */
 @Composable
 fun LaunchLayer() {
     var seen by remember { mutableStateOf(Rocket.launches) }
     val now = Rocket.launches
     if (now == seen) return
     val t by rememberClock(now)
-    val q = (t / 1800f).coerceAtMost(1f)
     Canvas(Modifier.fillMaxSize()) {
-        val e = q * q
-        for (i in 1..10) {
-            val b = (q - i * 0.03f).coerceAtLeast(0f)
-            drawCircle(Color(0xFFFF9EC0).copy(alpha = (1f - i / 11f) * (1f - q)), (7 - i * 0.5f).dp.toPx(),
-                androidx.compose.ui.geometry.Offset(size.width * (0.3f + 0.9f * b * b), size.height * (0.72f - 0.55f * b * b)))
-        }
-        translate(size.width * (0.3f + 0.9f * e), size.height * (0.72f - 0.55f * e)) {
-            rotate(-32f, androidx.compose.ui.geometry.Offset.Zero) { paper(110.dp.toPx()) }
-        }
+        val start = Offset(size.width * 0.5f, size.height * 0.78f)
+        val away = Offset(size.width + 60.dp.toPx(), size.height * 0.06f)
+        drawRect(Color.Black.copy(alpha = 0.35f * (1f - ((t - 1600f) / 400f).coerceIn(0f, 1f))))
+        boom(start, (t - 350f) / 600f)
+        if (t < 350) {
+            // Winding up.
+            val w = t / 350f
+            translate(start.x - 30.dp.toPx() * w, start.y + 24.dp.toPx() * w) { rotate(-40f + sin(t / 18f) * 6f * w, Offset.Zero) { paper(56.dp.toPx() * (0.6f + 0.6f * w)) } }
+        } else if (t < 1750) flight(start, away, (t - 350f) / 1400f, 2, 56.dp.toPx())
+        boom(Offset(size.width * 0.88f, size.height * 0.12f), (t - 1450f) / 550f)
     }
-    if (q >= 1f) seen = now
+    if (t >= 2050) seen = now
 }
 
 fun waitingRequests(store: Store) = Link.incoming.filter { it.id !in store.silenced && it.id !in store.blocked }
@@ -69,19 +124,23 @@ fun BoxScope.RequestRocket(store: Store, onPerson: (String) -> Unit) {
     var picked by remember { mutableStateOf<Ask?>(null) }
     if (waiting.isNotEmpty()) {
         val t by rememberClock(Rocket.opens)
-        val arrive = (t / 1700f).coerceAtMost(1f).let { 1f - (1f - it) * (1f - it) }
-        // A short shake every couple of seconds.
-        val beat = t % 2200
-        val shake = if (arrive >= 1f && beat < 600) sin(beat / 600f * 25f) * 9f * (1f - beat / 600f) else 0f
-        Box(Modifier.align(Alignment.BottomEnd).padding(end = 10.dp, bottom = 18.dp)
-            // Swoops in from the far side with a loop on the way.
-            .offset(x = (-330 * (1 - arrive)).dp + (sin(arrive * 6.283f) * 40f).dp, y = (-260 * (1 - arrive)).dp + (sin(arrive * 9.42f) * 70f * (1 - arrive)).dp + (sin(t / 500f) * 3f).dp)
-            .size(78.dp).clip(CircleShape).background(Brush.radialGradient(listOf(Color(0xCC8E2C63), Color(0x99200A1C))))
-            .clickable { list = true }, contentAlignment = Alignment.Center) {
-            Canvas(Modifier.size(52.dp)) {
-                translate(center.x, center.y) { rotate(if (arrive < 1f) 20f + sin(arrive * 12f) * 35f else -28f + shake, androidx.compose.ui.geometry.Offset.Zero) { paper(size.width) } }
+        val landed = t >= 1900
+        Canvas(Modifier.matchParentSize()) {
+            val home = Offset(size.width - 40.dp.toPx(), size.height - 48.dp.toPx())
+            if (!landed) flight(Offset(-50.dp.toPx(), size.height * 0.15f), home, t / 1900f, 2, 48.dp.toPx())
+            boom(home, (t - 1900f) / 700f)
+        }
+        if (landed) {
+            // A hard shake every couple of seconds, with a soft glow in between.
+            val beat = (t - 1900) % 2000
+            val shake = if (beat < 600) sin(beat / 600f * 30f) * 18f * (1f - beat / 600f) else 0f
+            val bump = if (t < 2300) 1f + 0.4f * sin((t - 1900) / 400f * PI.toFloat()) else 1f + 0.04f * sin(t / 220f)
+            Box(Modifier.align(Alignment.BottomEnd).padding(end = 10.dp, bottom = 18.dp).graphicsLayer { scaleX = bump; scaleY = bump }
+                .size(60.dp).clip(CircleShape).background(Brush.radialGradient(listOf(Color(0xE68E2C63), Color(0xCC200A1C))))
+                .border(1.5.dp, Color(0x99FF9EC0), CircleShape).clickable { list = true }, contentAlignment = Alignment.Center) {
+                Canvas(Modifier.size(34.dp)) { translate(center.x, center.y) { rotate(-28f + shake, Offset.Zero) { paper(size.width) } } }
+                Text("${waiting.size}", Modifier.align(Alignment.TopEnd).padding(3.dp).clip(CircleShape).background(Pop).padding(horizontal = 5.dp), color = Ink, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             }
-            Text("${waiting.size}", Modifier.align(Alignment.TopEnd).padding(6.dp).clip(CircleShape).background(Pop).padding(horizontal = 6.dp), color = Ink, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         }
     }
     if (list) AlertDialog(onDismissRequest = { list = false }, containerColor = Sheet,

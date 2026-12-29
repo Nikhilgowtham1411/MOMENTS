@@ -8,6 +8,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.core.app.NotificationCompat
 import androidx.work.*
 import kotlinx.coroutines.Dispatchers
@@ -27,17 +30,42 @@ object Shared {
     }
 }
 
+/** Where a tapped notification should take me. */
+object Jump {
+    var route by mutableStateOf("")
+    var answer by mutableStateOf(false)
+
+    fun read(intent: Intent?) {
+        val to = intent?.getStringExtra("go").orEmpty()
+        if (to in listOf("chats", "nearby", "activity", "events") || to.startsWith("chat:")) route = to
+        if (intent?.getBooleanExtra("answer", false) == true) answer = true
+        intent?.removeExtra("go"); intent?.removeExtra("answer")
+    }
+
+    fun intent(ctx: Context, to: String): Intent = Intent(ctx, MainActivity::class.java)
+        .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra("go", to)
+}
+
 /** Phone notifications for things that happen while Moments is not on screen. */
 object Notes {
-    fun show(ctx: Context, text: String) {
+    fun show(ctx: Context, text: String, route: String = "activity", title: String = "Moments") {
         if (Build.VERSION.SDK_INT >= 33 && ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         val manager = ctx.getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(NotificationChannel("social", "Messages and activity", NotificationManager.IMPORTANCE_HIGH))
-        val tap = PendingIntent.getActivity(ctx, 0, Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP), PendingIntent.FLAG_IMMUTABLE)
-        // The same line again replaces itself instead of piling up.
-        manager.notify(text.hashCode(), NotificationCompat.Builder(ctx, "social").setSmallIcon(R.drawable.ic_note)
-            .setContentTitle("Moments").setContentText(text).setContentIntent(tap).setAutoCancel(true).build())
+        val (channel, label, mark) = when {
+            route.startsWith("chat") -> Triple("messages", "Messages", "💬")
+            route == "nearby" -> Triple("orbit", "Requests and people near you", "✈")
+            else -> Triple("social", "Likes, comments and more", "✦")
+        }
+        manager.createNotificationChannel(NotificationChannel(channel, label, NotificationManager.IMPORTANCE_HIGH))
+        // A chat keeps one line per person; other lines replace themselves when repeated.
+        val id = if (route.startsWith("chat:")) route.hashCode() else text.hashCode()
+        val tap = PendingIntent.getActivity(ctx, id, Jump.intent(ctx, route), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        manager.notify(id, NotificationCompat.Builder(ctx, channel).setSmallIcon(R.drawable.ic_note).setColor(0xFFFF6F91.toInt())
+            .setContentTitle("$mark $title").setContentText(text).setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentIntent(tap).setAutoCancel(true).build())
     }
+
+    fun clear(ctx: Context, route: String) = ctx.getSystemService(NotificationManager::class.java).cancel(route.hashCode())
 
     fun schedule(ctx: Context) {
         val job = PeriodicWorkRequestBuilder<SocialWorker>(15, TimeUnit.MINUTES)

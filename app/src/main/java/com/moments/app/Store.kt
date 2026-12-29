@@ -148,9 +148,9 @@ class Store(private val ctx: Context) {
         purge()
     }
 
-    fun notify(text: String) {
+    fun notify(text: String, route: String = "activity", title: String = "Moments") {
         notes.add(0, text)
-        if (!Link.inFront) Notes.show(ctx, text)
+        if (!Link.inFront) Notes.show(ctx, text, route, title)
         while (notes.size > 50) notes.removeAt(notes.lastIndex)
         unread++
         p.edit().putString("notes", JSONArray(notes.toList()).toString()).putInt("unread", unread).apply()

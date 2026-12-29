@@ -56,7 +56,15 @@ object Calls {
         if ("c_$from" in store.blocked || "c_$from" in store.silenced) return
         val info = CallInfo(from, r.getString("name"), call, r.getBoolean("video"), false)
         ringing = info
-        if (!Link.inFront && told != call) { told = call; notifyRing(info) }
+        if (told != call) {
+            told = call
+            if (!Link.inFront) notifyRing(info)
+            // Rings for 30 seconds, then gives up like any phone.
+            CoroutineScope(Dispatchers.Main).launch {
+                delay(30_000)
+                if (ringing?.id == call) { decline(); store.notify("Missed call from ${info.name}", "chat:c_$from", info.name) }
+            }
+        }
     }
 
     fun attach(ctx: Context) { app = ctx.applicationContext }
@@ -69,10 +77,14 @@ object Calls {
         channel.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE), AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).build())
         channel.enableVibration(true)
         manager.createNotificationChannel(channel)
-        val tap = PendingIntent.getActivity(app, 1, Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP), PendingIntent.FLAG_IMMUTABLE)
+        val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        val tap = PendingIntent.getActivity(app, 1, Jump.intent(app, ""), flags)
+        val yes = PendingIntent.getActivity(app, 3, Jump.intent(app, "").putExtra("answer", true), flags)
+        val no = PendingIntent.getBroadcast(app, 4, Intent(app, CallNo::class.java), flags)
         val n = NotificationCompat.Builder(app, "calls").setSmallIcon(R.drawable.ic_note).setContentTitle("${c.name} is calling")
             .setContentText(if (c.video) "Video call • tap to answer" else "Voice call • tap to answer").setCategory(NotificationCompat.CATEGORY_CALL)
-            .setContentIntent(tap).setAutoCancel(true).setTimeoutAfter(45_000).build()
+            .setContentIntent(tap).setAutoCancel(true).setTimeoutAfter(30_000).setColor(0xFFFF6F91.toInt())
+            .addAction(0, "✓ Accept", yes).addAction(0, "✕ Decline", no).build()
         n.flags = n.flags or android.app.Notification.FLAG_INSISTENT
         manager.notify(2, n)
     }
@@ -84,6 +96,11 @@ object Calls {
         ringing = null; quiet()
         CoroutineScope(Dispatchers.Main).launch { runCatching { Cloud.signal(c.peer, c.id, "end", c.video, "") } }
     }
+}
+
+/** "Decline" pressed on the ringing notification. */
+class CallNo : android.content.BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) { Calls.decline() }
 }
 
 private fun needed(video: Boolean) = if (video) arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA) else arrayOf(Manifest.permission.RECORD_AUDIO)
@@ -102,6 +119,7 @@ fun CallLayer() {
             Calls.quiet()
             onDispose { tone?.stop() }
         }
+        LaunchedEffect(c.id, Jump.answer) { if (Jump.answer) { Jump.answer = false; ask.launch(needed(c.video)) } }
         AlertDialog(onDismissRequest = {}, containerColor = Sheet, title = { Text("${c.name} is calling") },
             text = { Text(if (c.video) "🎥 Video call" else "🎙 Voice call") },
             confirmButton = { TextButton({ ask.launch(needed(c.video)) }) { Text("Accept", color = Color(0xFF5BE38B)) } },
@@ -145,7 +163,7 @@ private fun CallScreen(c: CallInfo) {
     LaunchedEffect(c.id, ready) {
         if (!ready) return@LaunchedEffect
         val done = HashSet<String>()
-        var waited = 0
+        val began = System.currentTimeMillis()
         while (true) {
             runCatching {
                 val list = Cloud.take(c.id)
@@ -158,7 +176,7 @@ private fun CallScreen(c: CallInfo) {
                 }
             }
             // Nobody picked up.
-            if (c.outgoing && "answer" !in done && ++waited > 40) end(true)
+            if (c.outgoing && "answer" !in done && System.currentTimeMillis() - began > 32_000) end(true)
             delay(if ("answer" in done || "offer" in done) 2500 else 1200)
         }
     }
