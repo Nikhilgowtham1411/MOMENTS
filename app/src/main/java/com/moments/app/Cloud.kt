@@ -402,6 +402,17 @@ object Cloud {
     suspend fun ice(): String = ext("ice").opt("iceServers")?.let { if (it is JSONObject) "[$it]" else it.toString() } ?: "[]"
     suspend fun beat() { ext("beat") }
 
+    /** The account that passed the live face check on this phone. */
+    private var realId by mutableStateOf(0L)
+    val real get() = realId == me && me != 0L || prefs.getLong("real", -1) == me
+
+    private suspend fun saveReal(body: JSONObject) {
+        if (ext("verified", body).optBoolean("ok")) { prefs.edit().putLong("real", me).apply(); realId = me }
+    }
+
+    suspend fun checkReal() = saveReal(JSONObject())
+    suspend fun markReal() = saveReal(JSONObject().put("pass", true))
+
     fun block(id: String) = go {
         call("report", JSONObject().put("to", num(id)).put("reason", "blocked from chat"))
         call("block", JSONObject().put("to", num(id)))

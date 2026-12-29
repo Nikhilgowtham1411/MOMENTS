@@ -138,6 +138,11 @@ const api = {
     if (to && to !== me && !blocked) await push(env, to, b.kind === "feed" ? "feed" : "sync");
     return json({});
   },
+  // Only the fact that the live face check passed is kept; no picture ever leaves the phone.
+  async verified(env, me, b) {
+    if (b.pass === true) await q(env, "INSERT OR IGNORE INTO verified(uid,at) VALUES(?,?)", me, Date.now()).run();
+    return json({ ok: !!await q(env, "SELECT 1 x FROM verified WHERE uid=?", me).first() });
+  },
   async ice(env) {
     const plain = [{ urls: ["stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"] }];
     if (!env.TURN_ID) return json({ iceServers: plain });

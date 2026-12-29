@@ -80,11 +80,12 @@ private fun App(store: Store) {
     val tabs = listOf(Triple("home", "Bloom", Glyphs.Bloom), Triple("chats", "Whisper", Glyphs.Whisper), Triple("nearby", "Orbit", Glyphs.Radar),
         Triple("moments", "Outings", Glyphs.Adda), Triple("me", "My ID", Glyphs.Id))
 
-    val phase = when { splash -> 0; !store.loggedIn -> 1; else -> 2 }
+    val phase = when { splash -> 0; !store.loggedIn -> 1; Cloud.on && !Cloud.real -> 3; else -> 2 }
     AnimatedContent(phase, transitionSpec = { (fadeIn(tween(450)) + slideInVertically(tween(450)) { it / 8 }) togetherWith fadeOut(tween(250)) }, label = "phase") { p ->
         when (p) {
             0 -> Splash { splash = false }
             1 -> Box(Modifier.safeDrawingPadding()) { Auth(store) }
+            3 -> Box(Modifier.safeDrawingPadding()) { VerifyScreen(store) }
             else -> {
                 BackHandler(stack.size > 1) { back() }
                 SharedIn(store) { go(it) }
