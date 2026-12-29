@@ -192,12 +192,14 @@ const api = {
       const today = row && now - row.day < 86400000;
       if (today && row.n >= 5) return no("Too many codes today. Try tomorrow.");
       const fresh = String(100000 + crypto.getRandomValues(new Uint32Array(1))[0] % 900000);
-      let sent = false;
-      try {
-        const r = await fetch(env.OTP_URL, { method: "POST", body: JSON.stringify({ secret: env.OTP_SECRET, to: email, code: fresh }) });
-        sent = (await r.json()).ok === true;
-      } catch (e) {}
-      if (!sent) return no("Could not send the mail. Try again later.");
+      let why = "";
+      const url = env.OTP_URL.trim();
+      if (!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(url)) why = "OTP_URL is not the /exec web app link";
+      else try {
+        const r = await fetch(url, { method: "POST", body: JSON.stringify({ secret: env.OTP_SECRET.trim(), to: email, code: fresh }) }), t = await r.text();
+        if (!t.includes('"ok":true')) why = t.includes('"ok":false') ? "OTP_SECRET does not match SECRET in the script" : "the script answered " + r.status + " (access must be Anyone, and allowed)";
+      } catch (e) { why = "the script could not be reached"; }
+      if (why) return no("Could not send the mail: " + why);
       await q(env, "INSERT OR REPLACE INTO mails(uid,email,ok,code,exp,tries,at,day,n) VALUES(?,?,0,?,?,0,?,?,?)", me, email, await hash(fresh), now + 600000, now, today ? row.day : now, today ? row.n + 1 : 1).run();
       return json({ on, ok: false, sent: true });
     }

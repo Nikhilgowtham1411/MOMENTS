@@ -43,8 +43,8 @@ fun MailScreen(store: Store) {
     fun send() = run { Cloud.mail(email = email.trim()); sent = true; code = ""; wait = 60 }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding().padding(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Spacer(Modifier.height(48.dp))
-        Text("✉", color = Pop, fontSize = 64.sp)
+        Spacer(Modifier.height(16.dp))
+        RocketHero(Modifier.fillMaxWidth().height(150.dp))
         Text(if (sent) "Check your mail" else "Your email", color = Color.White, fontSize = 30.sp, fontFamily = Serif, fontWeight = FontWeight.Bold)
         Text(if (sent) "We sent a 6 digit code to $email. Look in Spam too, and mark it Not spam." else "One code, once. Your email is never shown to anyone.",
             color = Dim, fontSize = 13.sp, textAlign = TextAlign.Center)

@@ -114,6 +114,29 @@ fun LaunchLayer() {
     if (t >= 2050) seen = now
 }
 
+/** A paper rocket that keeps flying in a figure of eight, shedding sparks. */
+@Composable
+fun RocketHero(modifier: Modifier) {
+    val time = rememberClock()
+    Canvas(modifier) {
+        val t = time.value.toFloat()
+        fun at(ms: Float) = Offset(size.width / 2 + sin(ms / 800f) * size.width * 0.36f, size.height / 2 + sin(ms / 400f) * size.height * 0.3f)
+        var last = at(t)
+        for (i in 1..34) {
+            val point = at(t - i * 16f)
+            val f = 1f - i / 35f
+            drawLine(Color(0xFFFF9EC0).copy(alpha = f), last, point, strokeWidth = 8.dp.toPx() * f, cap = StrokeCap.Round)
+            if (i % 4 == 0) spark(point + Offset(sin(i * 2.7f + t / 90f), cos(i * 1.9f + t / 110f)) * (14.dp.toPx() * (1f - f)), 6.dp.toPx() * f, sparkColors[i % 3], f)
+            last = point
+        }
+        val here = at(t)
+        val ahead = at(t + 12f) - at(t - 12f)
+        val wing = 54.dp.toPx()
+        drawCircle(Brush.radialGradient(listOf(Color(0x77FFC9A8), Color.Transparent), here, wing), wing, here)
+        translate(here.x, here.y) { rotate(atan2(ahead.y, ahead.x) * 180f / PI.toFloat(), Offset.Zero) { paper(wing) } }
+    }
+}
+
 fun waitingRequests(store: Store) = Link.incoming.filter { it.id !in store.silenced && it.id !in store.blocked }
 
 /** Flies in when someone wants to talk, then waits at the side, trembling, until the requests are answered. */

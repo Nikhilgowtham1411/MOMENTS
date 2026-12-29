@@ -138,7 +138,15 @@ object Cloud {
         enter(reply)
     }
 
+    /** True until a log in or sign up has fully finished, so that the app does not open half way. */
+    var entering by mutableStateOf(false); private set
+
     private suspend fun enter(reply: JSONObject, fresh: Boolean = false) {
+        entering = true
+        try { finishEntering(reply, fresh) } finally { entering = false }
+    }
+
+    private suspend fun finishEntering(reply: JSONObject, fresh: Boolean) {
         val who = reply.getJSONObject("me")
         val id = who.getLong("id")
         // A different account must not see what the last one left on this phone.
@@ -427,10 +435,17 @@ object Cloud {
     /** Set when the server can send codes and this account has not confirmed an email yet. */
     private var mailFor by mutableStateOf(0L)
     val mailNeeded get() = mailFor == me && me != 0L
+    private var mailSeen by mutableStateOf(0L)
+    /** Whether we know yet if this account still has to confirm an email. */
+    val mailKnown get() = me != 0L && (mailSeen == me || prefs.getLong("mailok", -1) == me)
+    /** Without internet nothing can be asked, so the app opens and asks again next time. */
+    fun skipMail() { mailSeen = me }
 
     suspend fun mail(email: String = "", code: String = ""): JSONObject {
         val r = ext("mail", JSONObject().put("email", email).put("code", code))
         mailFor = if (r.optBoolean("on") && !r.optBoolean("ok")) me else 0L
+        if (r.optBoolean("ok")) prefs.edit().putLong("mailok", me).apply()
+        mailSeen = me
         return r
     }
 

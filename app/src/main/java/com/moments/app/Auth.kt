@@ -1,5 +1,9 @@
 package com.moments.app
 
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.platform.LocalDensity
 import kotlin.math.sin
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -44,7 +48,6 @@ fun Auth(store: Store) {
     var gender by rememberSaveable { mutableStateOf(-1) }
     var error by remember { mutableStateOf("") }
     var show by remember { mutableStateOf(false) }
-    var calendar by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var wrong by remember { mutableStateOf(0) }
     val scope = rememberCoroutineScope()
@@ -93,28 +96,8 @@ fun Auth(store: Store) {
         confirmButton = { TextButton({ store.skipLogin() }) { Text("Yes, I am 18+", color = Pop) } },
         dismissButton = { TextButton({ skip = false }) { Text("No", color = Dim) } })
 
-    if (calendar) {
-        val state = rememberDatePickerState(initialDisplayMode = DisplayMode.Input, yearRange = 1920..Calendar.getInstance().get(Calendar.YEAR))
-        DatePickerDialog(onDismissRequest = { calendar = false }, confirmButton = {
-            TextButton({
-                state.selectedDateMillis?.let {
-                    // The picker answers in UTC.
-                    val c = Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply { timeInMillis = it }
-                    dob = "${c.get(Calendar.DAY_OF_MONTH)}/${c.get(Calendar.MONTH) + 1}/${c.get(Calendar.YEAR)}"
-                    error = ""
-                }
-                calendar = false
-            }) { Text("Done", color = Pop) }
-        }) { DatePicker(state) }
-    }
-
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding().padding(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Spacer(Modifier.height(20.dp))
-        // The bloom turns slowly and breathes.
-        Box(Modifier.size(96.dp).graphicsLayer { val s = 1f + 0.05f * sin(time / 500f); scaleX = s; scaleY = s }
-            .clip(CircleShape).background(Brush.linearGradient(listOf(Color(0xFFFFC9A8), Color(0xFFFF6F91)))), contentAlignment = Alignment.Center) {
-            Icon(Glyphs.Bloom, null, Modifier.size(52.dp).graphicsLayer { rotationZ = time / 60f }, tint = Ink)
-        }
+        RocketHero(Modifier.fillMaxWidth().height(140.dp))
         Text("Moments", color = Color.White, fontSize = 40.sp, fontFamily = Serif, fontWeight = FontWeight.Bold)
         Text(if (!register) "Good to see you again" else listOf("First, who are you?", "When were you born?", "Last step: your key")[step], color = Dim)
 
@@ -137,9 +120,8 @@ fun Auth(store: Store) {
                 Choices(genders, gender) { gender = it }
             } else if (register && step == 1) {
                 val age = ageFrom(dob)
-                Text(if (dob.isEmpty()) "📅 Pick your birthday" else "📅 $dob", Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Color(0x22FFFFFF))
-                    .clickable { calendar = true }.padding(18.dp), color = Color.White, fontSize = 17.sp)
-                Text(if (age == null) "Moments is for 18+. Your birthday is not shown to anyone." else "You are $age", color = Dim, fontSize = 12.sp)
+                Birthday(dob) { dob = it; error = "" }
+                Text(if (age == null) "Spin to your birthday. It is not shown to anyone." else "You are $age", color = Dim, fontSize = 12.sp)
             } else {
                 Entry(id, "Username", ImeAction.Next, {}) { id = it.take(20).replace(" ", "") }
                 Entry(pass, "Password", ImeAction.Go, ::submit, hidden = !show, trailing = {
@@ -202,6 +184,48 @@ private fun Forgot(typed: String, close: () -> Unit) {
         },
         confirmButton = { TextButton({ if (done) close() else go() }) { Text(if (done) "OK" else if (busy) "Please wait…" else if (sent) "Change password" else "Send code", color = Pop) } },
         dismissButton = { if (!done) TextButton(close) { Text("Cancel", color = Dim) } })
+}
+
+/** Three spinning wheels for day, month and year. */
+@Composable
+private fun Birthday(value: String, change: (String) -> Unit) {
+    val now = remember { Calendar.getInstance().get(Calendar.YEAR) }
+    val start = remember { value.split("/").mapNotNull { it.toIntOrNull() }.takeIf { it.size == 3 } ?: listOf(1, 1, 2000) }
+    var day by remember { mutableStateOf(start[0]) }
+    var month by remember { mutableStateOf(start[1]) }
+    var year by remember { mutableStateOf(start[2]) }
+    val months = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+    val last = Calendar.getInstance().run { clear(); set(year, month - 1, 1); getActualMaximum(Calendar.DAY_OF_MONTH) }
+    fun send() = change("${minOf(day, Calendar.getInstance().run { clear(); set(year, month - 1, 1); getActualMaximum(Calendar.DAY_OF_MONTH) })}/$month/$year")
+    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(Color(0x1AFFFFFF)).padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
+        // The glowing band marks what is picked.
+        Box(Modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(50)).background(Brush.horizontalGradient(listOf(Color(0x66FFC9A8), Color(0x66FF6F91)))))
+        Row(Modifier.fillMaxWidth()) {
+            Wheel((1..last).map { "$it" }, day - 1, Modifier.weight(1f)) { day = it + 1; send() }
+            Wheel(months, month - 1, Modifier.weight(1f)) { month = it + 1; send() }
+            Wheel((1930..now).map { "$it" }, year - 1930, Modifier.weight(1.2f)) { year = 1930 + it; send() }
+        }
+    }
+}
+
+@Composable
+private fun Wheel(items: List<String>, from: Int, modifier: Modifier, pick: (Int) -> Unit) {
+    val state = rememberLazyListState(from)
+    val scope = rememberCoroutineScope()
+    val half = with(LocalDensity.current) { 23.dp.toPx() }
+    val middle by remember { derivedStateOf { state.firstVisibleItemIndex + if (state.firstVisibleItemScrollOffset > half) 1 else 0 } }
+    var touched by remember { mutableStateOf(false) }
+    val latest by rememberUpdatedState(pick)
+    LaunchedEffect(state.isScrollInProgress) { if (state.isScrollInProgress) touched = true }
+    LaunchedEffect(middle, touched) { if (touched) latest(middle.coerceIn(0, items.lastIndex)) }
+    LazyColumn(modifier.height(138.dp), state, contentPadding = PaddingValues(vertical = 46.dp), flingBehavior = rememberSnapFlingBehavior(state)) {
+        items(items.size) { i ->
+            val on = i == middle
+            Box(Modifier.fillMaxWidth().height(46.dp).clickable { touched = true; scope.launch { state.animateScrollToItem(i) } }, contentAlignment = Alignment.Center) {
+                Text(items[i], color = if (on) Color.White else Dim.copy(alpha = 0.55f), fontSize = if (on) 22.sp else 16.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal)
+            }
+        }
+    }
 }
 
 @Composable
