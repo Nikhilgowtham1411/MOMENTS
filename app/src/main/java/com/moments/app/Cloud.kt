@@ -417,6 +417,16 @@ object Cloud {
         if (r.optBoolean("ok") && !(woman && myState == 0)) { prefs.edit().putLong("real", me).apply(); realId = me }
     }
 
+    /** Set when the server can send codes and this account has not confirmed an email yet. */
+    private var mailFor by mutableStateOf(0L)
+    val mailNeeded get() = mailFor == me && me != 0L
+
+    suspend fun mail(email: String = "", code: String = ""): JSONObject {
+        val r = ext("mail", JSONObject().put("email", email).put("code", code))
+        mailFor = if (r.optBoolean("on") && !r.optBoolean("ok")) me else 0L
+        return r
+    }
+
     suspend fun checkReal() = saveReal(JSONObject())
     suspend fun markReal(selfie: String) = saveReal(JSONObject().put("pass", true).put("selfie", selfie))
     fun verifyAgain() { prefs.edit().remove("real").apply(); realId = 0 }

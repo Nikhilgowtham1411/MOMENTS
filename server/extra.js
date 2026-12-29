@@ -176,6 +176,41 @@ const api = {
     await q(env, "UPDATE reviews SET state=?, photo='' WHERE uid=? AND state=2", b.ok === true ? 1 : 3, Number(b.uid) || 0).run();
     return json({});
   },
+  // Email check by a 6 digit code. Stays off until the mail script's address and password are set.
+  async mail(env, me, b) {
+    const on = !!(env.OTP_URL && env.OTP_SECRET), now = Date.now(), no = error => json({ error }, 400);
+    const hash = async c => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(me + ":" + c))), x => x.toString(16).padStart(2, "0")).join("");
+    const row = await q(env, "SELECT * FROM mails WHERE uid=?", me).first();
+    if (row && row.ok) return json({ on, ok: true });
+    if (!on) return json({ on, ok: false });
+    const email = str(b.email, 120).trim().toLowerCase(), code = str(b.code, 6);
+    const taken = async e => !!await q(env, "SELECT 1 x FROM mails WHERE email=? AND ok=1 AND uid!=?", e, me).first();
+    if (email) {
+      if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/.test(email)) return no("Enter a real email address");
+      if (await taken(email)) return no("That email already has an account");
+      if (row && now - row.at < 60000) return no("Wait a minute before asking again");
+      const today = row && now - row.day < 86400000;
+      if (today && row.n >= 5) return no("Too many codes today. Try tomorrow.");
+      const fresh = String(100000 + crypto.getRandomValues(new Uint32Array(1))[0] % 900000);
+      let sent = false;
+      try {
+        const r = await fetch(env.OTP_URL, { method: "POST", body: JSON.stringify({ secret: env.OTP_SECRET, to: email, code: fresh }) });
+        sent = (await r.json()).ok === true;
+      } catch (e) {}
+      if (!sent) return no("Could not send the mail. Try again later.");
+      await q(env, "INSERT OR REPLACE INTO mails(uid,email,ok,code,exp,tries,at,day,n) VALUES(?,?,0,?,?,0,?,?,?)", me, email, await hash(fresh), now + 600000, now, today ? row.day : now, today ? row.n + 1 : 1).run();
+      return json({ on, ok: false, sent: true });
+    }
+    if (!code) return json({ on, ok: false });
+    if (!row || now > row.exp || row.tries >= 5) return no("That code has expired. Ask for a new one.");
+    if (await hash(code) !== row.code) {
+      await q(env, "UPDATE mails SET tries=tries+1 WHERE uid=?", me).run();
+      return no("Wrong code");
+    }
+    if (await taken(row.email)) return no("That email already has an account");
+    await q(env, "UPDATE mails SET ok=1, code='' WHERE uid=?", me).run();
+    return json({ on, ok: true });
+  },
   async ice(env) {
     const plain = [{ urls: ["stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"] }];
     if (!env.TURN_ID) return json({ iceServers: plain });
