@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#1a0f24"><title>Moments Admin</title>
+<style>
+body{margin:0;background:#1a0f24;color:#fff;font:15px system-ui,sans-serif}
+main{max-width:720px;margin:auto;padding:16px}
+h1{font:700 26px Georgia,serif;margin:8px 0}h2{font-size:17px;margin:24px 0 8px;color:#ff9ec0}
+.box{background:#2a1b38;border-radius:18px;padding:14px;margin:8px 0;overflow-wrap:anywhere}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.nums{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px}
+.nums b{display:block;font-size:26px}.dim{color:#b9a8c9;font-size:13px}
+input{width:100%;box-sizing:border-box;padding:12px;border-radius:12px;border:1px solid #4a3560;background:#140b1c;color:#fff;margin:6px 0;font-size:16px}
+button{border:0;border-radius:99px;padding:9px 16px;background:#ff6f91;color:#1a0f24;font-weight:700;font-size:14px}
+button.soft{background:#43305a;color:#fff}button.bad{background:#e5264a;color:#fff}
+img{max-width:100%;border-radius:14px;margin-top:8px}
+#say{color:#ffd45a;min-height:20px}
+</style></head><body><main><h1>Moments Admin</h1><div id="say" role="status"></div><div id="app"></div></main>
+<script>
+const app = document.getElementById("app"), say = t => document.getElementById("say").textContent = t || "";
+let token = "", word = "";
+try { token = sessionStorage.getItem("t") || ""; } catch (e) {}
+const el = (tag, props, ...kids) => { const n = Object.assign(document.createElement(tag), props || {}); n.append(...kids.filter(k => k != null)); return n; };
+const btn = (text, run, kind) => el("button", { textContent: text, className: kind || "", onclick: run });
+async function api(path, body) {
+  const r = await fetch("/" + path, { method: "POST", headers: token ? { authorization: "Bearer " + token } : {}, body: JSON.stringify(body || {}) });
+  const j = await r.json().catch(() => ({ error: "Server error" }));
+  if (r.status === 401 && token) { token = ""; login(); }
+  if (!r.ok) throw new Error(j.error || "Server error");
+  return j;
+}
+const safe = f => async (...a) => { try { await f(...a); } catch (e) { say(e.message); } };
+async function stretch(user, pass) {
+  const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(pass), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: new TextEncoder().encode("moments:" + user), iterations: 120000 }, k, 256);
+  return Array.from(new Uint8Array(bits), x => x.toString(16).padStart(2, "0")).join("");
+}
+function login() {
+  const user = el("input", { placeholder: "Admin username", autocapitalize: "none", autocomplete: "username" });
+  const pass = el("input", { placeholder: "Password", type: "password", autocomplete: "current-password" });
+  const go = safe(async e => {
+    e.preventDefault(); say("Checking…");
+    const u = user.value.trim().toLowerCase();
+    token = (await api("enter", { username: u, pass: await stretch(u, pass.value) })).token;
+    try { sessionStorage.setItem("t", token); } catch (x) {}
+    say(); await load();
+  });
+  app.replaceChildren(el("form", { className: "box", onsubmit: go }, user, pass, el("button", { textContent: "Log in" })));
+}
+const act = safe(async (body, question) => {
+  if (question && !confirm(question)) return;
+  say("Working…"); await load(body); say("Done");
+});
+async function load(body) {
+  const d = await api("admin", { q: word, ...body });
+  const list = (await api("queue")).list;
+  const nums = el("div", { className: "nums" }, ...[["People", d.counts.users], ["Active today", d.counts.today], ["Posts", d.counts.posts], ["Waiting", d.counts.waiting], ["Reports", d.counts.reports]]
+    .map(([name, n]) => el("div", { className: "box" }, el("b", { textContent: n }), name)));
+  const waiting = list.map(o => el("div", { className: "box" }, o.name + "  @" + o.username, el("br"),
+    el("img", { src: "data:image/jpeg;base64," + o.photo, alt: "Selfie" }),
+    el("div", { className: "row" },
+      btn("Approve", safe(async () => { await api("decide", { uid: o.uid, ok: true }); await load(); })),
+      btn("Reject", safe(async () => { await api("decide", { uid: o.uid, ok: false }); await load(); }), "bad"))));
+  const reports = d.reports.map(r => {
+    const box = el("div", { className: "box" }, "@" + r.username + (r.cid ? " · post" : " · person"), el("div", { className: "dim", textContent: r.n + " report(s): " + r.reason }));
+    if (r.text) box.append(el("div", { textContent: r.text }));
+    const row = el("div", { className: "row" });
+    if (r.media) row.append(btn("See photo", safe(async e => {
+      const p = await api("admin", { act: "photo", uid: r.uid, cid: r.cid });
+      e.target.remove(); box.append(el("img", { src: "data:image/jpeg;base64," + p.photo, alt: "Reported photo" }));
+    }), "soft"));
+    if (r.cid) row.append(btn("Remove post", () => act({ act: "unpost", uid: r.uid, cid: r.cid }, "Remove this post?"), "bad"));
+    row.append(btn("Delete person", () => act({ act: "delete", uid: r.uid }, "Delete @" + r.username + " and everything they posted?"), "bad"),
+      btn("Ignore", () => act({ act: "dismiss", uid: r.uid, cid: r.cid }), "soft"));
+    box.append(row);
+    return box;
+  });
+  const search = el("input", { placeholder: "Search username or name, then press Enter", value: word, onkeydown: safe(async e => { if (e.key === "Enter") { word = search.value; await load(); } }) });
+  const people = d.users.map(u => {
+    const state = u.state === 1 || (!u.state && u.v) ? "Verified" : u.state === 2 ? "Waiting" : u.state === 3 ? "Not verified" : "Not checked";
+    return el("div", { className: "box" }, u.name + "  @" + u.username + (u.admin ? "  · admin" : ""),
+      el("div", { className: "dim", textContent: state + (u.email ? " · " + u.email : "") }),
+      el("div", { className: "row" },
+        btn("Verify", () => act({ act: "verify", uid: u.id })),
+        btn("Unverify", () => act({ act: "unverify", uid: u.id }), "soft"),
+        u.admin ? null : btn("Delete", () => act({ act: "delete", uid: u.id }, "Delete @" + u.username + " and everything they posted?"), "bad")));
+  });
+  const none = t => el("div", { className: "dim", textContent: t });
+  app.replaceChildren(el("div", { className: "row" }, btn("Refresh", safe(() => load()), "soft"), btn("Log out", () => { token = ""; try { sessionStorage.removeItem("t"); } catch (x) {} say(); login(); }, "soft")),
+    nums, el("h2", { textContent: "Selfies waiting" }), ...(waiting.length ? waiting : [none("Nothing waiting.")]),
+    el("h2", { textContent: "Reports" }), ...(reports.length ? reports : [none("No reports.")]),
+    el("h2", { textContent: "People" }), search, ...people);
+}
+token ? safe(load)() : login();
+</script></body></html>

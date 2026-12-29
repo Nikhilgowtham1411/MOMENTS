@@ -70,6 +70,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun App(store: Store) {
     var splash by rememberSaveable { mutableStateOf(true) }
+    val context = androidx.compose.ui.platform.LocalContext.current.applicationContext
     var stack by rememberSaveable { mutableStateOf(listOf("home")) }
     val holder = rememberSaveableStateHolder()
     val route = stack.last()
@@ -93,6 +94,7 @@ private fun App(store: Store) {
                 SharedIn(store) { go(it) }
                 LaunchedEffect(Unit) { Link.refresh() }
                 LaunchedEffect(Unit) { Cloud.keepUp() }
+                LaunchedEffect(Cloud.on, store.showNearby) { runCatching { Near.arrive(context) } }
                 LaunchedEffect(Jump.route) {
                     val to = Jump.route
                     if (to.isNotEmpty()) { Jump.route = ""; if (to in tabs.map { it.first }) tab(to) else go(to) }

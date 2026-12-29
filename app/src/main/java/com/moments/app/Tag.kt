@@ -36,15 +36,15 @@ fun Tag(id: String) {
     if (mark == null) return
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("@${mark.username}", color = Pop, fontSize = 12.sp, maxLines = 1)
-        Badge(mark.state, mark.woman)
+        Badge(mark.state)
     }
 }
 
 /** Green shines, amber breathes, red shakes its head. */
 @Composable
-private fun Badge(state: Int, woman: Boolean) {
+private fun Badge(state: Int) {
     val (icon, label) = when (state) {
-        1 -> "✓" to if (woman) "Verified woman" else "Verified"
+        1 -> "✓" to "Verified"
         2 -> "⏳" to "Verification pending"
         3 -> "✕" to "Not verified"
         else -> "?" to "Not checked"
@@ -94,6 +94,8 @@ fun ReviewQueue() {
             .onFailure { note = it.message ?: "Could not load" }
     }
     BigButton("Review selfies (admin)") { open = true; scope.launch { load() } }
+    val web = androidx.compose.ui.platform.LocalUriHandler.current
+    BigButton("Open dashboard") { web.openUri("https://moments-extra.maraiah-studio.workers.dev/admin") }
     if (open) AlertDialog(onDismissRequest = { open = false }, containerColor = Sheet, title = { Text("Waiting for review") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {

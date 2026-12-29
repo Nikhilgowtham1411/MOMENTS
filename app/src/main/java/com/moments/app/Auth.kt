@@ -84,6 +84,9 @@ fun Auth(store: Store) {
 
     androidx.activity.compose.BackHandler(register && step > 0) { goTo(step - 1) }
 
+    var forgot by remember { mutableStateOf(false) }
+    if (forgot) Forgot(id) { forgot = false }
+
     var skip by remember { mutableStateOf(false) }
     if (skip) AlertDialog(onDismissRequest = { skip = false }, containerColor = Sheet,
         title = { Text("Are you 18 or older?") }, text = { Text("Moments lets you chat with strangers, so it is only for adults. Skipping keeps you offline, with only the people right next to you.") },
@@ -154,8 +157,51 @@ fun Auth(store: Store) {
             BigButton(if (busy) "Please wait…" else if (!register) "Log in" else if (step < 2) "Next →" else "Create my account") { submit() }
             if (register && step > 0) TextButton({ goTo(step - 1) }, Modifier.align(Alignment.CenterHorizontally)) { Text("← Back", color = Dim) }
         }
+        if (!register) TextButton({ forgot = true }) { Text("Forgot password?", color = Pop) }
         TextButton({ skip = true }) { Text("Skip for now", color = Dim) }
     }
+}
+
+/** Username, then the code from the confirmed email with a new password. */
+@Composable
+private fun Forgot(typed: String, close: () -> Unit) {
+    var user by remember { mutableStateOf(typed) }
+    var code by remember { mutableStateOf("") }
+    var pass by remember { mutableStateOf("") }
+    var sent by remember { mutableStateOf(false) }
+    var done by remember { mutableStateOf(false) }
+    var note by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    fun go() {
+        if (busy) return
+        if (user.isBlank()) { note = "Type your username"; return }
+        if (sent && (code.length != 6 || pass.length < 6)) { note = "Enter the 6 digit code and a new password of 6+ characters"; return }
+        busy = true; note = ""
+        scope.launch {
+            try {
+                if (!sent) { Cloud.forgot(user); sent = true } else { Cloud.forgot(user, code, pass); done = true }
+            } catch (e: CloudError) { note = e.message.orEmpty() }
+            busy = false
+        }
+    }
+    AlertDialog(onDismissRequest = close, containerColor = Sheet, title = { Text("Forgot password") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (done) Text("Password changed. Log in with the new one.")
+                else {
+                    Entry(user, "Username", ImeAction.Done, {}) { if (!sent) user = it.take(20).replace(" ", "") }
+                    if (sent) {
+                        Text("If that account has a confirmed email, a code is on its way. Check Spam too.", color = Dim, fontSize = 12.sp)
+                        Entry(code, "6 digit code", ImeAction.Next, {}) { code = it.filter { c -> c.isDigit() }.take(6) }
+                        Entry(pass, "New password", ImeAction.Go, ::go, hidden = true) { pass = it }
+                    }
+                }
+                if (note.isNotEmpty()) Text(note, color = Rose, fontSize = 13.sp)
+            }
+        },
+        confirmButton = { TextButton({ if (done) close() else go() }) { Text(if (done) "OK" else if (busy) "Please wait…" else if (sent) "Change password" else "Send code", color = Pop) } },
+        dismissButton = { if (!done) TextButton(close) { Text("Cancel", color = Dim) } })
 }
 
 @Composable

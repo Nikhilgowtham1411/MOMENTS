@@ -401,6 +401,13 @@ object Cloud {
     suspend fun ring() = ext("ring")
     suspend fun ice(): String = ext("ice").opt("iceServers")?.let { if (it is JSONObject) "[$it]" else it.toString() } ?: "[]"
     suspend fun beat() { ext("beat") }
+    suspend fun near() { ext("near") }
+
+    /** A forgotten password: first call sends a code to the confirmed email, the second sets the new one. */
+    suspend fun forgot(user: String, code: String = "", pass: String = "") {
+        val u = user.trim().lowercase()
+        ext("forgot", JSONObject().put("username", u).put("code", code).put("pass", if (pass.isEmpty()) "" else stretch(u, pass)))
+    }
 
     /** The account that passed the live face check on this phone. */
     private var realId by mutableStateOf(0L)

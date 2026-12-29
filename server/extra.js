@@ -211,6 +211,61 @@ const api = {
     await q(env, "UPDATE mails SET ok=1, code='' WHERE uid=?", me).run();
     return json({ on, ok: true });
   },
+  // Someone is around: wakes a few shown people close by, so their phones can look. No place is ever sent.
+  async near(env, me) {
+    const m = await q(env, "SELECT lat,lon,visible FROM users WHERE id=?", me).first(), now = Date.now();
+    if (!m || !m.visible || m.lat === null) return json({});
+    const last = await q(env, "SELECT at FROM rates WHERE k=?", "near:" + me).first();
+    if (last && now - last.at < 1800000) return json({});
+    await q(env, "INSERT OR REPLACE INTO rates(k,n,at) VALUES(?,1,?)", "near:" + me, now).run();
+    const d = 11.5 / 111, w = d / Math.max(0.1, Math.cos(m.lat * Math.PI / 180));
+    const rows = (await q(env, `SELECT DISTINCT u.id FROM users u JOIN pushes p ON p.uid=u.id WHERE u.id!=?1 AND u.visible=1 AND u.seen>?2 AND u.lat BETWEEN ?3 AND ?4 AND u.lon BETWEEN ?5 AND ?6
+      AND NOT EXISTS(SELECT 1 FROM blocks k WHERE (k.uid=?1 AND k.other=u.id) OR (k.uid=u.id AND k.other=?1)) ORDER BY u.seen DESC LIMIT 8`,
+      me, now - 86400000, m.lat - d, m.lat + d, m.lon - w, m.lon + w).all()).results;
+    for (const r of rows) await push(env, r.id, "near");
+    return json({});
+  },
+  // The admin dashboard: numbers, selfies waiting, reports and people.
+  async admin(env, me, b) {
+    const no = () => json({ error: "Not allowed" }, 403);
+    if (!await q(env, "SELECT 1 x FROM admins WHERE uid=?", me).first()) return no();
+    const uid = Number(b.uid) || 0, cid = Number(b.cid) || 0, all = async (sql, ...a) => (await q(env, sql, ...a).all()).results;
+    if (b.act === "photo") {
+      const p = await q(env, "SELECT media FROM posts WHERE uid=? AND cid=?", uid, cid).first();
+      const m = p && await q(env, "SELECT data FROM media WHERE id=?", p.media.split(",")[0]).first();
+      if (!m) return json({ photo: "" });
+      const bytes = new Uint8Array(m.data);
+      let s = "";
+      for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode(...bytes.subarray(i, i + 8192));
+      return json({ photo: btoa(s) });
+    }
+    if (b.act === "verify" || b.act === "unverify") {
+      const state = b.act === "verify" ? 1 : 3;
+      if (state === 1) await q(env, "INSERT OR IGNORE INTO verified(uid,at) VALUES(?,?)", uid, Date.now()).run();
+      await q(env, "INSERT OR REPLACE INTO reviews(uid,state,photo,at) VALUES(?,?,'',?)", uid, state, Date.now()).run();
+    } else if (b.act === "dismiss") {
+      await q(env, "DELETE FROM reports WHERE other=? AND cid=?", uid, cid).run();
+    } else if (b.act === "unpost") {
+      const p = await q(env, "SELECT media FROM posts WHERE uid=? AND cid=?", uid, cid).first();
+      if (p) for (const m of p.media.split(",")) await q(env, "DELETE FROM media WHERE id=? AND uid=?", m, uid).run();
+      await env.DB.batch(["DELETE FROM posts WHERE uid=?1 AND cid=?2", "DELETE FROM likes WHERE owner=?1 AND cid=?2", "DELETE FROM comments WHERE owner=?1 AND cid=?2",
+        "DELETE FROM reports WHERE other=?1 AND cid=?2"].map(s => q(env, s, uid, cid)));
+    } else if (b.act === "delete") {
+      if (await q(env, "SELECT 1 x FROM admins WHERE uid=?", uid).first()) return no();
+      await env.DB.batch(["DELETE FROM users WHERE id=?1", "DELETE FROM sessions WHERE uid=?1", "DELETE FROM media WHERE uid=?1", "DELETE FROM posts WHERE uid=?1",
+        "DELETE FROM likes WHERE uid=?1 OR owner=?1", "DELETE FROM comments WHERE uid=?1 OR owner=?1", "DELETE FROM stories WHERE uid=?1",
+        "DELETE FROM follows WHERE uid=?1 OR other=?1", "DELETE FROM links WHERE a=?1 OR b=?1", "DELETE FROM messages WHERE sender=?1 OR recipient=?1",
+        "DELETE FROM groups WHERE uid=?1", "DELETE FROM blocks WHERE uid=?1 OR other=?1", "DELETE FROM reports WHERE uid=?1 OR other=?1"].map(s => q(env, s, uid)));
+    }
+    const word = str(b.q, 30).toLowerCase().replace(/[%_\\]/g, ""), day = Date.now() - 86400000;
+    const counts = await q(env, `SELECT (SELECT count(*) FROM users) users, (SELECT count(*) FROM users WHERE seen>?1) today, (SELECT count(*) FROM posts) posts,
+      (SELECT count(*) FROM reviews WHERE state=2) waiting, (SELECT count(*) FROM reports) reports`, day).first();
+    const reports = await all(`SELECT r.other uid, r.cid, count(*) n, max(r.reason) reason, u.username, p.text, p.media FROM reports r JOIN users u ON u.id=r.other
+      LEFT JOIN posts p ON p.uid=r.other AND p.cid=r.cid GROUP BY r.other, r.cid ORDER BY max(r.at) DESC LIMIT 30`);
+    const users = await all(`SELECT u.id, u.username, u.name, m.email, r.state, v.uid v, a.uid admin FROM users u LEFT JOIN mails m ON m.uid=u.id AND m.ok=1
+      LEFT JOIN reviews r ON r.uid=u.id LEFT JOIN verified v ON v.uid=u.id LEFT JOIN admins a ON a.uid=u.id WHERE u.username LIKE ?1 OR lower(u.name) LIKE ?1 ORDER BY u.id DESC LIMIT 50`, "%" + word + "%");
+    return json({ counts, reports, users });
+  },
   async ice(env) {
     const plain = [{ urls: ["stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"] }];
     if (!env.TURN_ID) return json({ iceServers: plain });
@@ -219,6 +274,59 @@ const api = {
     return json(r.ok ? await r.json() : { iceServers: plain });
   },
 };
+
+// Things done before logging in: a forgotten password, and the admin dashboard's own login.
+const rand = n => hex(crypto.getRandomValues(new Uint8Array(n)));
+async function tries(env, key, max, window) {
+  const now = Date.now();
+  const r = await q(env, `INSERT INTO rates(k,n,at) VALUES(?1,1,?2) ON CONFLICT(k) DO UPDATE SET
+    n=CASE WHEN at<?3 THEN 1 ELSE n+1 END, at=CASE WHEN at<?3 THEN ?2 ELSE at END RETURNING n`, key, now, now - window).first();
+  return r.n <= max;
+}
+const open = {
+  async forgot(env, b, ip) {
+    const no = error => json({ error }, 400), name = str(b.username, 20).toLowerCase(), code = str(b.code, 6), pass = str(b.pass, 64);
+    if (!env.OTP_URL || !env.OTP_SECRET) return no("Password reset is not available yet");
+    if (!await tries(env, "forgot:" + ip, 20, 3600000)) return no("Too many tries. Please wait and try again.");
+    const u = await q(env, "SELECT u.id, m.email, m.code, m.exp, m.tries, m.at, m.day, m.n FROM users u JOIN mails m ON m.uid=u.id AND m.ok=1 WHERE u.username=?", name).first();
+    const code6 = async c => sha(u.id + ":reset:" + c), now = Date.now();
+    if (!code) {
+      // The same answer whether or not the account exists.
+      const today = u && now - u.day < 86400000;
+      if (u && now - u.at >= 60000 && !(today && u.n >= 5) && !u.email.endsWith(".invalid")) {
+        const fresh = String(100000 + crypto.getRandomValues(new Uint32Array(1))[0] % 900000);
+        await q(env, "UPDATE mails SET code=?, exp=?, tries=0, at=?, day=?, n=? WHERE uid=?", await code6(fresh), now + 600000, now, today ? u.day : now, today ? u.n + 1 : 1, u.id).run();
+        try { await fetch(env.OTP_URL, { method: "POST", body: JSON.stringify({ secret: env.OTP_SECRET, to: u.email, code: fresh }) }); } catch (e) {}
+      }
+      return json({ sent: true });
+    }
+    if (!/^[0-9a-f]{64}$/.test(pass)) return no("Missing details");
+    if (!u || !u.code || now > u.exp || u.tries >= 5) return no("That code has expired. Ask for a new one.");
+    if (await code6(code) !== u.code) {
+      await q(env, "UPDATE mails SET tries=tries+1 WHERE uid=?", u.id).run();
+      return no("Wrong code");
+    }
+    const salt = rand(16);
+    await env.DB.batch([q(env, "UPDATE users SET salt=?, pass=? WHERE id=?", salt, await sha(salt + pass), u.id), q(env, "UPDATE mails SET code='' WHERE uid=?", u.id),
+      q(env, "DELETE FROM sessions WHERE uid=?", u.id), q(env, "DELETE FROM pushes WHERE uid=?", u.id)]);
+    return json({ ok: true });
+  },
+  async enter(env, b, ip) {
+    const name = str(b.username, 20).toLowerCase(), pass = str(b.pass, 64);
+    if (!await tries(env, "enter:" + ip, 8, 900000)) return json({ error: "Too many tries. Please wait and try again." }, 429);
+    const u = await q(env, "SELECT u.id, u.salt, u.pass FROM users u JOIN admins a ON a.uid=u.id WHERE u.username=?", name).first();
+    if (!u || await sha(u.salt + pass) !== u.pass) return json({ error: "Wrong username or password, or not an admin" }, 401);
+    const token = rand(32);
+    await q(env, "INSERT INTO sessions(token,uid,at) VALUES(?,?,?)", await sha(token), u.id, Date.now()).run();
+    return json({ token });
+  },
+};
+// The dashboard page itself is kept in the public repository; it holds no secrets.
+async function page() {
+  const r = await fetch("https://raw.githubusercontent.com/Nikhilgowtham1411/moments/main/server/admin.html", { cf: { cacheTtl: 60 } });
+  return new Response(r.ok ? await r.text() : "Dashboard is not available right now", { status: r.ok ? 200 : 503, headers: { "content-type": "text/html; charset=utf-8",
+    "content-security-policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'" } });
+}
 
 // Fills the four test accounts once: pictures, posts, and accepted requests between all of them.
 async function seed(env) {
@@ -258,6 +366,13 @@ return {
   async fetch(req, env) {
     try {
       const path = new URL(req.url).pathname.slice(1);
+      if (req.method === "GET" && path === "admin") return await page();
+      if (req.method === "POST" && Object.hasOwn(open, path)) {
+        const raw = await req.text();
+        let b = {};
+        try { b = raw.length < 2000 && JSON.parse(raw) || {}; } catch { return json({ error: "Bad request" }, 400); }
+        return await open[path](env, b, req.headers.get("cf-connecting-ip") || "local");
+      }
       const token = (req.headers.get("authorization") || "").replace("Bearer ", "");
       const me = token && await q(env, "SELECT uid FROM sessions WHERE token=?", await sha(token)).first();
       if (!me) return json({ error: "Please log in again" }, 401);

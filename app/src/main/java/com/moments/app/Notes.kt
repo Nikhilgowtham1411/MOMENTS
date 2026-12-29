@@ -81,20 +81,35 @@ class SocialWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
         if (Cloud.on && !Link.inFront) {
             runCatching { Calls.check() }
             runCatching { Cloud.sync(); Cloud.refresh(); Cloud.beat() }
-            runCatching { lookAround() }
+            runCatching { Near.look(applicationContext) }
         }
         Result.success()
     }
+}
 
-    /** Tells me once about each new person within 2 km, if I chose to be shown. */
-    private suspend fun lookAround() {
+/** People close to me, within the distance I picked. */
+object Near {
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences("near", Context.MODE_PRIVATE)
+    fun km(ctx: Context) = prefs(ctx).getInt("km", 3).let { if (it in listOf(1, 3, 5, 11)) it else 3 }
+    fun save(ctx: Context, km: Int) = prefs(ctx).edit().putInt("km", km).apply()
+
+    /** Shares where I am (if I chose to be shown) and lets phones close by know to look. */
+    suspend fun arrive(ctx: Context) {
+        if (!Cloud.on || !Link.current().showNearby) return
+        val at = whereAmI(ctx) ?: return
+        Cloud.location(at.latitude, at.longitude)
+        Cloud.near()
+    }
+
+    /** Tells me about each new person in range, at most once a day. */
+    suspend fun look(ctx: Context) {
         val store = Link.current()
         if (!store.showNearby) return
-        val prefs = applicationContext.getSharedPreferences("near", Context.MODE_PRIVATE)
-        val told = prefs.getStringSet("told", emptySet())!!
-        val fresh = Cloud.nearby(2).filter { it.id !in told && it.id !in store.blocked && it.id !in store.accepted }
+        val day = System.currentTimeMillis() / 86_400_000
+        val told = if (prefs(ctx).getLong("day", 0) == day) prefs(ctx).getStringSet("told", emptySet())!! else emptySet()
+        val fresh = Cloud.nearby(km(ctx)).filter { it.id !in told && it.id !in store.blocked && it.id !in store.accepted }
         if (fresh.isEmpty()) return
-        prefs.edit().putStringSet("told", told + fresh.map { it.id }).apply()
+        prefs(ctx).edit().putLong("day", day).putStringSet("told", told + fresh.map { it.id }).apply()
         val more = if (fresh.size > 1) " and ${fresh.size - 1} more are" else " is"
         store.notify("${fresh[0].name}$more near you", "nearby")
     }

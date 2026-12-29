@@ -95,10 +95,9 @@ const api = {
   },
 
   async nearby(db, me, b) {
-    const km = [1, 2, 5, 0].includes(b.km) ? b.km : 2;
+    const km = [1, 3, 5, 11].includes(b.km) ? b.km : 3;
     const mine = await one(db, "SELECT lat,lon,visible FROM users WHERE id=?", me.id);
     if (!mine.visible) fail(403, "Turn on Show me to see others");
-    if (!km) return { people: (await all(db, `SELECT * FROM users u WHERE id!=?1 AND visible=1 AND ${unblocked("u.id")} ORDER BY seen DESC LIMIT 40`, me.id)).map(person) };
     if (mine.lat === null) fail(400, "Location not available yet");
     const dLat = (km + 1) / 111, dLon = dLat / Math.max(0.1, Math.cos(mine.lat * Math.PI / 180));
     const rows = await all(db, `SELECT * FROM users u WHERE id!=?1 AND visible=1 AND seen>?2 AND lat BETWEEN ?3 AND ?4 AND lon BETWEEN ?5 AND ?6 AND ${unblocked("u.id")} LIMIT 200`,

@@ -125,34 +125,33 @@ fun Nearby(store: Store, onActivity: () -> Unit, onPerson: (String) -> Unit, onC
 private fun OnlineNear(store: Store, onPick: (Person) -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var km by rememberSaveable { mutableStateOf(2) }
+    var km by rememberSaveable { mutableStateOf(Near.km(ctx)) }
     var people by remember { mutableStateOf(listOf<Person>()) }
     var note by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
-    val ranges = listOf(1, 2, 5, 0)
+    val ranges = listOf(1, 3, 5, 11)
     fun look() {
         if (busy) return
         busy = true; note = ""
         scope.launch {
             try {
-                if (km != 0) {
-                    val at = whereAmI(ctx)
-                    if (at == null) { note = "Turn on Location and allow it, then try again."; busy = false; return@launch }
-                    Cloud.location(at.latitude, at.longitude)
-                } else Cloud.publish()
+                val at = whereAmI(ctx)
+                if (at == null) { note = "Turn on Location and allow it, then try again."; busy = false; return@launch }
+                Cloud.location(at.latitude, at.longitude)
                 people = Cloud.nearby(km)
-                if (people.isEmpty()) note = if (km == 0) "Nobody is showing their profile yet." else "Nobody within $km km right now."
+                if (people.isEmpty()) note = "Nobody within $km km right now."
+                runCatching { Cloud.near() }
             } catch (e: CloudError) { note = e.message.orEmpty() }
             busy = false
         }
     }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { look() }
     fun search() {
-        if (km == 0 || canLocate(ctx)) look()
+        if (canLocate(ctx)) look()
         else ask.launch(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION))
     }
     // Someone who chose to be shown sees the list straight away.
-    LaunchedEffect(Unit) { if (store.showNearby && (km == 0 || canLocate(ctx))) look() }
+    LaunchedEffect(Unit) { if (store.showNearby && canLocate(ctx)) look() }
     Column(Modifier.fillMaxWidth().glass(18).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Find people online", color = Color.White, fontWeight = FontWeight.SemiBold)
         Choices(listOf("🟢 Show me", "🙈 Hide me"), if (store.showNearby) 0 else 1) {
@@ -160,7 +159,7 @@ private fun OnlineNear(store: Store, onPick: (Person) -> Unit) {
             if (it == 0) search() else { people = emptyList(); note = ""; Cloud.hide() }
         }
         if (store.showNearby) {
-            Choices(listOf("1 km", "2 km", "5 km", "Worldwide"), ranges.indexOf(km)) { km = ranges[it]; people = emptyList(); note = "" }
+            Choices(listOf("1 km", "3 km", "5 km", "11 km"), ranges.indexOf(km)) { km = ranges[it]; Near.save(ctx, km); people = emptyList(); note = "" }
             BigButton(if (busy) "Searching…" else "Search") { search() }
             Text("You stay on this list even after closing the app, until you choose Hide me.", color = Dim, fontSize = 12.sp)
         } else Text("You are hidden: nobody can find you, and you cannot see the list.", color = Dim, fontSize = 12.sp)
