@@ -48,7 +48,7 @@ fun Movie(store: Store, onBack: () -> Unit, onPerson: (String) -> Unit, onChat: 
                 if (found.isEmpty()) { Radar(); Text("Nobody nearby is open for a show yet.", Modifier.fillMaxWidth(), color = Dim, textAlign = TextAlign.Center) }
                 found.forEach { person ->
                     val plan = person.plan ?: return@forEach
-                    PersonRow(person.name, "${plan.movie} • ${plan.theatre} • ${plan.time}", person.card) { if (person.openCard) onPerson(person.id) }
+                    PersonRow(person.name, "${plan.movie} • ${plan.theatre} • ${plan.time}", person.card, person.id) { if (person.openCard) onPerson(person.id) }
                     BigButton(if (person.id in store.accepted) "Open chat" else if (person.id in Link.asked) "Popcorn sent…" else "🍿 Offer popcorn") {
                         if (person.id in store.accepted) onChat(person.id) else Link.ask(person.id, "movie")
                     }
@@ -89,12 +89,13 @@ private fun ShowTime(picked: String, onPick: (String) -> Unit) {
 }
 
 @Composable
-fun PersonRow(title: String, sub: String, card: CardStyle, onClick: () -> Unit) {
+fun PersonRow(title: String, sub: String, card: CardStyle, id: String = "", onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(cardBrush(card)).clickable(onClick = onClick).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
         Avatar(card, 54)
         Column(Modifier.padding(start = 12.dp)) {
             Text(title, color = Color(card.textColor), fontWeight = FontWeight.Bold)
             Text(sub, color = Color(card.textColor).copy(alpha = 0.8f), fontSize = 13.sp)
+            if (id.isNotEmpty()) Tag(id)
         }
     }
 }

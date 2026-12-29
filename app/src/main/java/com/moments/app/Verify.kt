@@ -1,6 +1,10 @@
 package com.moments.app
 
 import android.Manifest
+import java.io.ByteArrayOutputStream
+import android.util.Base64
+import android.graphics.Matrix
+import android.graphics.Bitmap
 import android.content.pm.PackageManager
 import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -56,6 +60,9 @@ private class Liveness {
     var passed by mutableStateOf(false)
     var failed by mutableStateOf("")
     var seen by mutableStateOf(false)
+    /** A small picture taken as the check begins; only sent if a review is needed. */
+    var selfie = ""
+    var wantSelfie = false
 
     // Blink is always asked, since no still picture can do it.
     private var acts = listOf<Act>()
@@ -73,7 +80,7 @@ private class Liveness {
 
     fun restart() {
         acts = (Act.entries.filter { it != Act.Blink }.shuffled().take(2) + Act.Blink).shuffled()
-        step = 0; done = 0; person = null; since = 0; lost = 0; failed = ""; passed = false
+        step = 0; done = 0; person = null; since = 0; lost = 0; failed = ""; passed = false; selfie = ""
         fresh()
         hint = "Put your face in the circle"
     }
@@ -81,6 +88,9 @@ private class Liveness {
     private fun fresh() { ready = false; closed = false; side = 0f; since = 0 }
 
     private fun stop(why: String) { failed = why }
+
+    /** True once, when the face is straight and steady. */
+    val posing get() = wantSelfie && selfie.isEmpty() && step == 1
 
     fun look(faces: List<Face>, width: Int, height: Int) {
         if (passed || failed.isNotEmpty()) return
@@ -173,7 +183,7 @@ private fun Camera(check: Liveness, modifier: Modifier) {
                     val w = if (turn % 180 == 0) frame.width else frame.height
                     val h = if (turn % 180 == 0) frame.height else frame.width
                     detector.process(InputImage.fromMediaImage(picture, turn))
-                        .addOnSuccessListener { check.look(it, w, h) }
+                        .addOnSuccessListener { check.look(it, w, h); if (check.posing) check.selfie = runCatching { small(frame.toBitmap(), turn) }.getOrDefault("") }
                         .addOnCompleteListener { frame.close() }
                 }
                 p.unbindAll()
@@ -183,6 +193,15 @@ private fun Camera(check: Liveness, modifier: Modifier) {
         }, main)
         view
     })
+}
+
+/** An upright copy no wider than 320 dots, as base64 text. */
+private fun small(full: Bitmap, turn: Int): String {
+    val scale = 320f / maxOf(full.width, full.height)
+    val m = Matrix().apply { postRotate(turn.toFloat()); postScale(scale, scale) }
+    val out = ByteArrayOutputStream()
+    Bitmap.createBitmap(full, 0, 0, full.width, full.height, m, true).compress(Bitmap.CompressFormat.JPEG, 60, out)
+    return Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
 }
 
 /** Stands between a new account and the rest of the app. */
@@ -199,10 +218,10 @@ fun VerifyScreen(store: Store) {
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed = it; started = it }
 
     // Already verified on another phone?
-    LaunchedEffect(Unit) { runCatching { Cloud.checkReal() }; checking = false }
+    LaunchedEffect(Unit) { runCatching { Cloud.checkReal() }; check.wantSelfie = Cloud.woman; checking = false }
     suspend fun save() {
         saving = "Saving…"
-        runCatching { Cloud.markReal() }.onFailure { saving = "Could not save. Check your internet and tap to retry." }
+        runCatching { Cloud.markReal(check.selfie) }.onFailure { saving = "Could not save. Check your internet and tap to retry." }
     }
     LaunchedEffect(check.passed) { if (check.passed) { delay(900); save() } }
 
@@ -227,6 +246,8 @@ fun VerifyScreen(store: Store) {
             }
             Text(if (check.failed.isNotEmpty()) check.failed else if (started) check.hint else "Good light, no mask or sunglasses.",
                 color = if (check.failed.isNotEmpty()) Rose else Color.White, fontSize = 20.sp, textAlign = TextAlign.Center, fontWeight = FontWeight.Bold)
+            if (Cloud.woman) Text("For women's accounts, one selfie from this check goes to the Moments admin for approval. It is deleted as soon as they decide.",
+                color = Color(0xFFFFD45A), fontSize = 12.sp, textAlign = TextAlign.Center)
             if (check.passed) { if (saving.isNotEmpty()) TextButton({ scope.launch { save() } }) { Text(saving, color = Pop) } }
             else if (!started || check.failed.isNotEmpty()) BigButton(if (check.failed.isNotEmpty()) "Try again" else "Start check") {
                 if (check.failed.isNotEmpty()) { tries++; check.restart() }

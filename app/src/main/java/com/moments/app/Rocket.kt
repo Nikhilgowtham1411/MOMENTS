@@ -150,7 +150,7 @@ fun BoxScope.RequestRocket(store: Store, onPerson: (String) -> Unit) {
                 if (waiting.isEmpty()) Text("No requests right now.", color = Dim)
                 waiting.forEach { ask ->
                     val person = store.peers[ask.id]
-                    if (person != null) PersonRow(person.name, if (ask.kind == "movie") "🍿 Popcorn invite" else person.interests.joinToString(" • "), person.card) { picked = ask; list = false }
+                    if (person != null) PersonRow(person.name, if (ask.kind == "movie") "🍿 Popcorn invite" else person.interests.joinToString(" • "), person.card, person.id) { picked = ask; list = false }
                 }
             }
         },
@@ -167,6 +167,7 @@ private fun RequestCard(store: Store, ask: Ask, onPerson: (String) -> Unit, clos
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(cardBrush(p.card)).padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Avatar(p.card, 100)
                 Text(p.name, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Tag(p.id)
                 Text(p.card.vibe, color = Color.White, fontSize = 13.sp)
                 Text(p.interests.joinToString(" • "), color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp)
             }

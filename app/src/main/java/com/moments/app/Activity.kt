@@ -30,7 +30,7 @@ fun ActivityScreen(store: Store, onBack: () -> Unit, onPerson: (String) -> Unit)
                 if (store.following.isEmpty()) Text("You are not following anyone. Try the Nearby tab.", color = Dim)
                 store.following.toList().forEach { n ->
                     val s = store.peers[n] ?: return@forEach
-                    PersonRow(s.name, "Following", s.card) { onPerson(n) }
+                    PersonRow(s.name, "Following", s.card, n) { onPerson(n) }
                     TextButton({ store.toggleFollow(n) }) { Text("Unfollow ${s.name}", color = Rose) }
                 }
             }
@@ -52,7 +52,13 @@ fun ActivityScreen(store: Store, onBack: () -> Unit, onPerson: (String) -> Unit)
                 }
                 Text("Safety", color = Color.White, fontSize = 17.sp)
                 Line("Meet in public places. Tell a friend your plan. Never share OTPs, ticket QR codes, PNR or your home address. Don't send money.")
-                if (Cloud.on) Text("Signed in as @${Cloud.username()}", color = Dim)
+                if (Cloud.on) {
+                    Text("Signed in as @${Cloud.username()}", color = Dim)
+                    Tag("")
+                    LaunchedEffect(Unit) { runCatching { Cloud.checkReal() } }
+                    if (Cloud.myState == 3) BigButton("Verify again") { Cloud.verifyAgain() }
+                    if (Cloud.admin) ReviewQueue()
+                }
                 BigButton("Log out", color = Panel, content = Rose) { Cloud.logout(); store.logout(); Link.refresh() }
                 if (Cloud.on) DeleteAccount(store)
             }
@@ -90,6 +96,7 @@ fun PersonCard(store: Store, name: String, onBack: () -> Unit, onChat: (String) 
     val known = store.peers[name]?.takeIf { it.id !in store.blocked }
     val s = known?.takeIf { it.openCard || it.id in store.friends }
     Column(Modifier.fillMaxSize()) {
+        if (known != null) Box(Modifier.padding(horizontal = 16.dp)) { Tag(known.id) }
         TopBar("Moments ID", onBack) {
             if (known != null) {
                 TextButton({ store.toggleFollow(name) }) { Text(if (name in store.following) "Following" else "Follow", color = Pop) }

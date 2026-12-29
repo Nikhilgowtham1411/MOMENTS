@@ -64,7 +64,7 @@ fun Explore(store: Store, onBack: () -> Unit, onPerson: (String) -> Unit, onChat
             IconButton({ onlySaved = !onlySaved }) { Icon(Glyphs.Keep, "Saved posts", tint = if (onlySaved) Pop else Color.White) }
         }
         LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(5.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
-            items(people) { p -> PersonRow(p.name, (if (p.id in Link.online) "🟢 " else "") + p.interests.joinToString(" • "), p.card) { picked = p } }
+            items(people) { p -> PersonRow(p.name, (if (p.id in Link.online) "🟢 " else "") + p.interests.joinToString(" • "), p.card, p.id) { picked = p } }
             items(events) { Text("${it.icon} ${it.title} • ${it.kind}", Modifier.fillMaxWidth().glass(16).padding(14.dp), color = Color.White) }
             if (posts.isEmpty() && people.isEmpty() && events.isEmpty()) item { Text(if (onlySaved) "Nothing saved yet." else "Nothing found.", Modifier.padding(16.dp), color = Dim) }
             // Rows of three: every other row has one large tile beside two small ones.

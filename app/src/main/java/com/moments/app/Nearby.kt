@@ -83,7 +83,7 @@ fun GoLive(store: Store) {
 @Composable
 private fun ShortCard(store: Store, person: Person, onClick: () -> Unit) {
     val common = person.interests.filter { it in store.interests }
-    PersonRow(person.name, if (common.isEmpty()) person.interests.take(2).joinToString(" • ") else "You both like " + common.joinToString(", "), person.card, onClick)
+    PersonRow(person.name, if (common.isEmpty()) person.interests.take(2).joinToString(" • ") else "You both like " + common.joinToString(", "), person.card, person.id, onClick)
 }
 
 @Composable

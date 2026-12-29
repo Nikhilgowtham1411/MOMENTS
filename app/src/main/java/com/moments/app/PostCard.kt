@@ -136,6 +136,7 @@ fun PostCard(store: Store, post: Post, onPerson: (String) -> Unit) {
             Column(Modifier.weight(1f).padding(start = 10.dp).clickable(enabled = post.authorId != "sample") { onPerson(if (post.mine) "" else post.authorId) }) {
                 Text(if (post.mine) store.card.name else post.author, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                 Text("${ago(post.id)} · ${if (post.authorId == "sample") "Sample" else "Public"}", color = Dim, fontSize = 12.sp)
+                if (post.authorId != "sample") Tag(if (post.mine) "" else post.authorId)
             }
             Box {
                 IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "More", tint = Color.White) }

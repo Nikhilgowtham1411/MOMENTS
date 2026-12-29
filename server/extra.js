@@ -140,8 +140,41 @@ const api = {
   },
   // Only the fact that the live face check passed is kept; no picture ever leaves the phone.
   async verified(env, me, b) {
-    if (b.pass === true) await q(env, "INSERT OR IGNORE INTO verified(uid,at) VALUES(?,?)", me, Date.now()).run();
-    return json({ ok: !!await q(env, "SELECT 1 x FROM verified WHERE uid=?", me).first() });
+    const woman = ((await q(env, "SELECT gender FROM users WHERE id=?", me).first()) || {}).gender === "Woman";
+    if (b.pass === true) {
+      const selfie = str(b.selfie, 38000);
+      if (!woman) await q(env, "INSERT OR IGNORE INTO verified(uid,at) VALUES(?,?)", me, Date.now()).run();
+      else if (/^[A-Za-z0-9+/=]{1000,}$/.test(selfie)) {
+        await q(env, "INSERT OR IGNORE INTO verified(uid,at) VALUES(?,?)", me, Date.now()).run();
+        await q(env, "INSERT INTO reviews(uid,state,photo,at) VALUES(?1,2,?2,?3) ON CONFLICT(uid) DO UPDATE SET state=2,photo=?2,at=?3 WHERE state!=1", me, selfie, Date.now()).run();
+      }
+    }
+    const ok = !!await q(env, "SELECT 1 x FROM verified WHERE uid=?", me).first();
+    const r = await q(env, "SELECT state FROM reviews WHERE uid=?", me).first();
+    const admin = !!await q(env, "SELECT 1 x FROM admins WHERE uid=?", me).first();
+    return json({ ok, woman, state: r ? r.state : 0, admin });
+  },
+  // Badge and username: 1 verified, 2 waiting for review, 3 failed, 0 not checked.
+  async badges(env, me, b) {
+    const out = {};
+    for (const id of (Array.isArray(b.ids) ? b.ids : []).slice(0, 10).map(Number)) {
+      const u = await q(env, "SELECT u.username, u.gender, v.uid v, r.state FROM users u LEFT JOIN verified v ON v.uid=u.id LEFT JOIN reviews r ON r.uid=u.id WHERE u.id=?", id || 0).first();
+      if (!u) continue;
+      const woman = u.gender === "Woman";
+      out[id] = { username: u.username, woman, state: woman ? (u.state || 0) : (u.v ? 1 : 0) };
+    }
+    return json(out);
+  },
+  async queue(env, me) {
+    if (!await q(env, "SELECT 1 x FROM admins WHERE uid=?", me).first()) return json({ error: "Not allowed" }, 403);
+    const rows = (await q(env, "SELECT r.uid, u.name, u.username, r.photo FROM reviews r JOIN users u ON u.id=r.uid WHERE r.state=2 ORDER BY r.at LIMIT 5").all()).results;
+    return json({ list: rows });
+  },
+  // The picture is erased the moment a decision is made.
+  async decide(env, me, b) {
+    if (!await q(env, "SELECT 1 x FROM admins WHERE uid=?", me).first()) return json({ error: "Not allowed" }, 403);
+    await q(env, "UPDATE reviews SET state=?, photo='' WHERE uid=? AND state=2", b.ok === true ? 1 : 3, Number(b.uid) || 0).run();
+    return json({});
   },
   async ice(env) {
     const plain = [{ urls: ["stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"] }];

@@ -405,13 +405,40 @@ object Cloud {
     /** The account that passed the live face check on this phone. */
     private var realId by mutableStateOf(0L)
     val real get() = realId == me && me != 0L || prefs.getLong("real", -1) == me
+    var woman by mutableStateOf(false); private set
+    var admin by mutableStateOf(false); private set
+    var myState by mutableStateOf(0); private set
 
     private suspend fun saveReal(body: JSONObject) {
-        if (ext("verified", body).optBoolean("ok")) { prefs.edit().putLong("real", me).apply(); realId = me }
+        val r = ext("verified", body)
+        woman = r.optBoolean("woman"); admin = r.optBoolean("admin"); myState = r.optInt("state")
+        badges.remove(me)
+        // A woman's account also needs a selfie waiting for, or past, review.
+        if (r.optBoolean("ok") && !(woman && myState == 0)) { prefs.edit().putLong("real", me).apply(); realId = me }
     }
 
     suspend fun checkReal() = saveReal(JSONObject())
-    suspend fun markReal() = saveReal(JSONObject().put("pass", true))
+    suspend fun markReal(selfie: String) = saveReal(JSONObject().put("pass", true).put("selfie", selfie))
+    fun verifyAgain() { prefs.edit().remove("real").apply(); realId = 0 }
+
+    data class Mark(val username: String, val woman: Boolean, val state: Int)
+    val badges = mutableStateMapOf<Long, Mark>()
+    private val wanted = HashSet<Long>()
+
+    fun badge(id: String): Mark? = badges[if (id.isEmpty()) me else num(id)]
+
+    suspend fun loadBadge(id: String) {
+        if (!on || id.isNotEmpty() && !isCloud(id)) return
+        val n = if (id.isEmpty()) me else num(id)
+        if (n in badges || !wanted.add(n)) return
+        try {
+            val o = ext("badges", JSONObject().put("ids", JSONArray().put(n))).optJSONObject("$n") ?: return
+            badges[n] = Mark(o.getString("username"), o.optBoolean("woman"), o.optInt("state"))
+        } catch (e: CloudError) { } finally { wanted.remove(n) }
+    }
+
+    suspend fun queue() = ext("queue").getJSONArray("list")
+    suspend fun decide(uid: Long, yes: Boolean) { ext("decide", JSONObject().put("uid", uid).put("ok", yes)); badges.remove(uid) }
 
     fun block(id: String) = go {
         call("report", JSONObject().put("to", num(id)).put("reason", "blocked from chat"))
