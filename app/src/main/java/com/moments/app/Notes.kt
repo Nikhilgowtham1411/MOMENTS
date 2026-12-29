@@ -74,11 +74,28 @@ object Notes {
     }
 }
 
-/** Looks for new messages, requests, likes and comments about every 15 minutes. */
+/** Looks for new messages, requests, likes, comments and people nearby about every 15 minutes. Shows nothing by itself. */
 class SocialWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result = withContext(Dispatchers.Main) {
         Shared.store(applicationContext)
-        if (Cloud.on && !Link.inFront) runCatching { Cloud.sync(); Cloud.refresh() }
+        if (Cloud.on && !Link.inFront) {
+            runCatching { Calls.check() }
+            runCatching { Cloud.sync(); Cloud.refresh(); Cloud.beat() }
+            runCatching { lookAround() }
+        }
         Result.success()
+    }
+
+    /** Tells me once about each new person within 2 km, if I chose to be shown. */
+    private suspend fun lookAround() {
+        val store = Link.current()
+        if (!store.showNearby) return
+        val prefs = applicationContext.getSharedPreferences("near", Context.MODE_PRIVATE)
+        val told = prefs.getStringSet("told", emptySet())!!
+        val fresh = Cloud.nearby(2).filter { it.id !in told && it.id !in store.blocked && it.id !in store.accepted }
+        if (fresh.isEmpty()) return
+        prefs.edit().putStringSet("told", told + fresh.map { it.id }).apply()
+        val more = if (fresh.size > 1) " and ${fresh.size - 1} more are" else " is"
+        store.notify("${fresh[0].name}$more near you", "nearby")
     }
 }

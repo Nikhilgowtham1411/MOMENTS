@@ -561,7 +561,7 @@ object Cloud {
         }
     }
 
-    /** Runs while the app is on screen; [Pulse] takes over after that. */
+    /** Runs while the app is on screen. */
     suspend fun keepUp() {
         var tick = 0
         while (true) {

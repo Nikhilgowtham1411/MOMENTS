@@ -40,6 +40,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(bars, bars)
         val store = Shared.store(applicationContext)
         Notes.schedule(applicationContext)
+        getSystemService(android.app.NotificationManager::class.java).deleteNotificationChannel("pulse")
         Updates.schedule(applicationContext)
         if (savedInstanceState == null) { Inbox.read(this, intent, store); Jump.read(intent) }
         setContent {
@@ -61,14 +62,13 @@ class MainActivity : ComponentActivity() {
         Jump.read(intent)
     }
 
-    override fun onStart() { super.onStart(); Rocket.opens++; Link.visible(true); Pulse.start(applicationContext) }
+    override fun onStart() { super.onStart(); Rocket.opens++; Link.visible(true); }
     override fun onStop() { Link.visible(false); super.onStop() }
 }
 
 /** Routes: home, chats, nearby, moments, me, activity, movie, chat:<name>, card:<name> */
 @Composable
 private fun App(store: Store) {
-    val context = androidx.compose.ui.platform.LocalContext.current.applicationContext
     var splash by rememberSaveable { mutableStateOf(true) }
     var stack by rememberSaveable { mutableStateOf(listOf("home")) }
     val holder = rememberSaveableStateHolder()
@@ -90,9 +90,6 @@ private fun App(store: Store) {
                 SharedIn(store) { go(it) }
                 LaunchedEffect(Unit) { Link.refresh() }
                 LaunchedEffect(Unit) { Cloud.keepUp() }
-                LaunchedEffect(Cloud.on) { if (Cloud.on) Pulse.start(context) }
-                KeepAwake()
-                HideWaitingLine()
                 LaunchedEffect(Jump.route) {
                     val to = Jump.route
                     if (to.isNotEmpty()) { Jump.route = ""; if (to in tabs.map { it.first }) tab(to) else go(to) }
@@ -151,52 +148,6 @@ private fun Dock(tabs: List<Triple<String, String, androidx.compose.ui.graphics.
             }
         }
     }
-}
-
-/** Phones close apps to save battery; this asks once to let Moments keep waiting for messages. */
-@Composable
-private fun KeepAwake() {
-    val ctx = androidx.compose.ui.platform.LocalContext.current
-    val prefs = remember { ctx.getSharedPreferences("awake", android.content.Context.MODE_PRIVATE) }
-    var ask by remember {
-        mutableStateOf(Cloud.on && !prefs.getBoolean("asked", false) && !ctx.getSystemService(android.os.PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName))
-    }
-    if (!ask) return
-    fun done() { prefs.edit().putBoolean("asked", true).apply(); ask = false }
-    AlertDialog(onDismissRequest = ::done, containerColor = Sheet, title = { Text("Messages when the app is closed") },
-        text = { Text("Allow Moments to run in the background, so that messages and calls reach you. On some phones also set Battery to Unrestricted and allow Auto-launch in app settings.") },
-        confirmButton = {
-            TextButton({
-                done()
-                @android.annotation.SuppressLint("BatteryLife")
-                val i = Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, android.net.Uri.parse("package:" + ctx.packageName))
-                runCatching { ctx.startActivity(i) }
-            }) { Text("Allow", color = Pop) }
-        },
-        dismissButton = { TextButton(::done) { Text("Not now", color = Dim) } })
-}
-
-/** Android needs a line in the shade while waiting; its own settings can switch that one line off. */
-@Composable
-private fun HideWaitingLine() {
-    val ctx = androidx.compose.ui.platform.LocalContext.current
-    val prefs = remember { ctx.getSharedPreferences("awake", android.content.Context.MODE_PRIVATE) }
-    var ask by remember { mutableStateOf(Cloud.on && !prefs.getBoolean("line", false)) }
-    if (!ask) return
-    fun done() { prefs.edit().putBoolean("line", true).apply(); ask = false }
-    AlertDialog(onDismissRequest = ::done, containerColor = Sheet, title = { Text("Keep your notifications clean") },
-        text = { Text("Turn off the switch on the next screen to hide the \"Moments is on\" line. Messages, calls and requests still arrive.") },
-        confirmButton = {
-            TextButton({
-                done()
-                ctx.getSystemService(android.app.NotificationManager::class.java)
-                    .createNotificationChannel(android.app.NotificationChannel("pulse", "Waiting for messages", android.app.NotificationManager.IMPORTANCE_MIN))
-                val i = Intent(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
-                    .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, ctx.packageName).putExtra(android.provider.Settings.EXTRA_CHANNEL_ID, "pulse")
-                runCatching { ctx.startActivity(i) }
-            }) { Text("Hide it", color = Pop) }
-        },
-        dismissButton = { TextButton(::done) { Text("Keep", color = Dim) } })
 }
 
 /** Someone nearby wants to chat; shown on whichever screen is open. */

@@ -1,5 +1,9 @@
 package com.moments.app
 
+import kotlinx.coroutines.launch
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -67,9 +71,34 @@ fun Hub(store: Store, onMovie: () -> Unit, onActivity: () -> Unit, onEvents: () 
     }
 }
 
+/** The shape of a post, breathing while the real one is on its way. */
+@Composable
+private fun Ghost() {
+    val t by rememberClock()
+    val soft = Color.White.copy(alpha = 0.08f + 0.07f * kotlin.math.sin(t / 260f))
+    Column(Modifier.fillMaxWidth().glass(30).padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(42.dp).clip(CircleShape).background(soft))
+            Box(Modifier.padding(start = 10.dp).width(120.dp).height(14.dp).clip(CircleShape).background(soft))
+        }
+        Box(Modifier.fillMaxWidth().height(320.dp).clip(RoundedCornerShape(22.dp)).background(soft))
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun Feed(store: Store, onActivity: () -> Unit, onPerson: (String) -> Unit, onCreate: () -> Unit, onExplore: () -> Unit) {
-    Box(Modifier.fillMaxSize()) {
+    val scope = rememberCoroutineScope()
+    var pulling by remember { mutableStateOf(false) }
+    var loading by remember { mutableStateOf(Cloud.on) }
+    LaunchedEffect(Unit) { if (Cloud.on) runCatching { Cloud.refresh() }; loading = false }
+    PullToRefreshBox(pulling, {
+        pulling = true
+        scope.launch {
+            runCatching { if (Cloud.on) { Cloud.sync(); Cloud.refresh() } else Link.refresh() }
+            pulling = false
+        }
+    }, Modifier.fillMaxSize()) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 88.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item { TopBar("✦ Moments") {
             IconButton(onExplore) { Icon(Glyphs.Explore, "Explore and search", tint = Color.White) }
@@ -84,7 +113,14 @@ fun Feed(store: Store, onActivity: () -> Unit, onPerson: (String) -> Unit, onCre
                 TextButton({ store.removeSamples() }) { Text("Remove samples", color = Pop, fontSize = 12.sp) }
             }
         }
-        if (store.posts.isEmpty()) item { Text("No posts yet. Tap + to share the first one.", color = Dim) }
+        if (store.posts.isEmpty() && loading) items(2) { Ghost() }
+        else if (store.posts.isEmpty()) item {
+            Column(Modifier.fillMaxWidth().glass(30).padding(36.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("✿", color = Pop, fontSize = 48.sp)
+                Text("Nothing has bloomed yet", color = Color.White, fontSize = 18.sp)
+                Text("Tap + to share the first moment, or pull down to look again.", color = Dim, fontSize = 13.sp, textAlign = TextAlign.Center)
+            }
+        }
         items(store.posts.filter { it.authorId !in store.blocked }, key = { "${it.authorId}:${it.id}" }) { PostCard(store, it, onPerson) }
     }
     // Always in reach, however far the feed is scrolled.
