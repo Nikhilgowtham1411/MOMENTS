@@ -7,6 +7,41 @@ const sha = async s => hex(await crypto.subtle.digest("SHA-256", new TextEncoder
 const q = (env, sql, ...a) => env.DB.prepare(sql).bind(...a);
 const friends = async (env, a, b) => !!await q(env, "SELECT 1 x FROM links WHERE a=min(?1,?2) AND b=max(?1,?2) AND state=1", a, b).first();
 
+// Wakes the other phone through Firebase. Only the kind is sent; the phone then fetches and decrypts by itself.
+let pass = { token: "", until: 0 };
+const b64 = d => btoa(typeof d === "string" ? d : String.fromCharCode(...new Uint8Array(d))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const note = (env, n) => q(env, "INSERT OR REPLACE INTO rates(k,n,at) VALUES('fcm',?,?)", n, Date.now()).run();
+async function access(env, key) {
+  const now = Math.floor(Date.now() / 1000);
+  if (pass.token && now < pass.until) return pass.token;
+  const head = b64(JSON.stringify({ alg: "RS256", typ: "JWT" }));
+  const claim = b64(JSON.stringify({ iss: key.client_email, scope: "https://www.googleapis.com/auth/firebase.messaging", aud: "https://oauth2.googleapis.com/token", iat: now, exp: now + 3600 }));
+  const der = Uint8Array.from(atob(key.private_key.replace(/-----[^-]+-----/g, "").replace(/\s+/g, "")), c => c.charCodeAt(0));
+  const sign = await crypto.subtle.importKey("pkcs8", der, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["sign"]);
+  const sig = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", sign, new TextEncoder().encode(head + "." + claim));
+  const r = await fetch("https://oauth2.googleapis.com/token", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=" + head + "." + claim + "." + b64(sig) });
+  const j = await r.json();
+  if (!j.access_token) throw new Error("no access");
+  pass = { token: j.access_token, until: now + 3000 };
+  return pass.token;
+}
+async function push(env, to, kind) {
+  if (!env.FCM_KEY) return;
+  try {
+    const rows = (await q(env, "SELECT token FROM pushes WHERE uid=? LIMIT 3", to).all()).results;
+    if (!rows.length) return;
+    const key = JSON.parse(env.FCM_KEY), auth = "Bearer " + await access(env, key);
+    for (const row of rows) {
+      const r = await fetch("https://fcm.googleapis.com/v1/projects/" + key.project_id + "/messages:send", { method: "POST",
+        headers: { authorization: auth, "content-type": "application/json" },
+        body: JSON.stringify({ message: { token: row.token, data: { t: kind }, android: { priority: "HIGH", ttl: kind === "call" ? "30s" : "86400s" } } }) });
+      if (r.status === 404) await q(env, "DELETE FROM pushes WHERE token=?", row.token).run();
+      await note(env, r.status);
+    }
+  } catch (e) { await note(env, 0); }
+}
+
 const api = {
   async key(env, me, b) {
     const pub = str(b.pub, 200);
@@ -21,6 +56,7 @@ const api = {
     if (!await friends(env, me, to)) return json({ error: "They have not accepted your request" }, 403);
     if (!text.startsWith("e1:") || (media && !/^[0-9a-f]{32}$/.test(media))) return json({ error: "Bad message" }, 400);
     await q(env, "INSERT INTO messages(sender,recipient,text,link,media,at) VALUES(?,?,?,'',?,?)", me, to, text, media, Date.now()).run();
+    await push(env, to, "sync");
     return json({});
   },
   async signal(env, me, b) {
@@ -29,6 +65,7 @@ const api = {
     if (!["offer", "answer", "end"].includes(type) || !/^[a-z0-9]{8,32}$/.test(call)) return json({ error: "Bad call" }, 400);
     await q(env, "DELETE FROM signals WHERE at<?", Date.now() - 120000).run();
     await q(env, "INSERT INTO signals(sender,recipient,call,type,video,data,at) VALUES(?,?,?,?,?,?,?)", me, to, call, type, b.video ? 1 : 0, data, Date.now()).run();
+    if (type === "offer") await push(env, to, "call");
     return json({});
   },
   // A call rings for 45 seconds unless it is ended or answered.
@@ -86,6 +123,19 @@ const api = {
   },
   async unfriend(env, me, b) {
     await q(env, "DELETE FROM links WHERE a=min(?1,?2) AND b=max(?1,?2)", me, Number(b.to) || 0).run();
+    return json({});
+  },
+  async token(env, me, b) {
+    const t = str(b.token, 300);
+    if (b.off) await q(env, "DELETE FROM pushes WHERE uid=?", me).run();
+    else if (t) await q(env, "INSERT OR REPLACE INTO pushes(token,uid) VALUES(?,?)", t, me).run();
+    return json({});
+  },
+  // For requests, likes and comments, which are saved by the other Worker.
+  async poke(env, me, b) {
+    const to = Number(b.to) || 0;
+    const blocked = await q(env, "SELECT 1 x FROM blocks WHERE (uid=?1 AND other=?2) OR (uid=?2 AND other=?1)", me, to).first();
+    if (to && to !== me && !blocked) await push(env, to, b.kind === "feed" ? "feed" : "sync");
     return json({});
   },
   async ice(env) {

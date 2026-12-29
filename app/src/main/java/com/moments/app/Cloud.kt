@@ -74,9 +74,30 @@ object Cloud {
     }
 
     private suspend fun call(path: String, body: JSONObject = JSONObject()): JSONObject = withContext(Dispatchers.IO) {
-        try { JSONObject(http(path, body.toString().toByteArray(), "application/json").decodeToString()) }
+        try { JSONObject(http(path, body.toString().toByteArray(), "application/json").decodeToString()).also { poke(path, body) } }
         catch (e: java.io.IOException) { throw CloudError("No internet connection") }
     }
+
+    /** Wakes the other person's phone after something that concerns them. */
+    private fun poke(path: String, body: JSONObject) {
+        val to = when (path) {
+            "ask", "answer", "friend" -> body.optLong("to")
+            "comment" -> body.optLong("owner")
+            "like" -> if (body.optBoolean("on")) body.optLong("owner") else 0L
+            else -> 0L
+        }
+        if (to == 0L || to == me) return
+        val kind = if (path == "like" || path == "comment") "feed" else "sync"
+        scope.launch { runCatching { ext("poke", JSONObject().put("to", to).put("kind", kind)) } }
+    }
+
+    suspend fun pushToken(token: String) {
+        if (!on) return
+        ext("token", JSONObject().put("token", token))
+        prefs.edit().putString("push", "$me:$token").apply()
+    }
+
+    fun savePush(token: String) { if (on && prefs.getString("push", "") != "$me:$token") go { pushToken(token) } }
 
     private suspend fun ext(path: String, body: JSONObject = JSONObject()): JSONObject = withContext(Dispatchers.IO) {
         try { JSONObject(http(path, body.toString().toByteArray(), "application/json", EXTRA).decodeToString()) }
@@ -166,10 +187,14 @@ object Cloud {
         if (!on) return
         val old = token
         on = false; token = ""
-        prefs.edit().remove("token").apply()
+        prefs.edit().remove("token").remove("push").apply()
         scope.launch(Dispatchers.IO) {
             runCatching {
                 val c = URL(BASE + "logout").openConnection() as HttpURLConnection
+                // Stops wake-ups for this account before the session goes.
+                val p = URL(EXTRA + "token").openConnection() as HttpURLConnection
+                p.requestMethod = "POST"; p.doOutput = true; p.setRequestProperty("authorization", "Bearer $old")
+                p.outputStream.use { it.write("{\"off\":true}".toByteArray()) }; p.responseCode; p.disconnect()
                 c.requestMethod = "POST"; c.setRequestProperty("authorization", "Bearer $old"); c.responseCode; c.disconnect()
             }
         }
@@ -502,6 +527,7 @@ object Cloud {
     suspend fun refresh() {
         if (!on) return
         if (!keyed) runCatching { publishKey() }
+        Push.register()
         pushProfile()
         runCatching { pushDesign() }
         flush()

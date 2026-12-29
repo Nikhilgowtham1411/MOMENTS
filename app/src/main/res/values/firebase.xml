@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- From google-services.json; these identify the app to Firebase and are not secrets. -->
+<resources>
+    <string name="google_app_id" translatable="false">1:63925598417:android:e1cdd65a6c9ff9a1e6adf0</string>
+    <string name="gcm_defaultSenderId" translatable="false">63925598417</string>
+    <string name="google_api_key" translatable="false">AIzaSyBw27efm9nd15cGwak3vM73GKC6IDbLgRY</string>
+    <string name="project_id" translatable="false">moments-8a60e</string>
+    <string name="google_storage_bucket" translatable="false">moments-8a60e.firebasestorage.app</string>
+</resources>

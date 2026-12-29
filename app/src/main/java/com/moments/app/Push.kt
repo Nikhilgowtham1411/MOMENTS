@@ -1,0 +1,39 @@
+package com.moments.app
+
+import com.google.firebase.messaging.FirebaseMessaging
+import com.google.firebase.messaging.FirebaseMessagingService
+import com.google.firebase.messaging.RemoteMessage
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
+
+/** A wake-up from the server while Moments is closed. It carries no content; the phone fetches that itself. */
+class Push : FirebaseMessagingService() {
+    override fun onMessageReceived(message: RemoteMessage) {
+        runBlocking(Dispatchers.Main) {
+            Shared.store(applicationContext)
+            if (!Cloud.on || Link.inFront) return@runBlocking
+            withTimeoutOrNull(15_000) {
+                when (message.data["t"]) {
+                    "call" -> runCatching { Calls.check() }
+                    "feed" -> runCatching { Cloud.refresh() }
+                    else -> runCatching { Cloud.sync() }
+                }
+            }
+        }
+    }
+
+    override fun onNewToken(token: String) {
+        runBlocking(Dispatchers.Main) {
+            Shared.store(applicationContext)
+            runCatching { Cloud.pushToken(token) }
+        }
+    }
+
+    companion object {
+        /** Tells the server where to reach this phone. */
+        fun register() {
+            runCatching { FirebaseMessaging.getInstance().token.addOnSuccessListener { Cloud.savePush(it) } }
+        }
+    }
+}
