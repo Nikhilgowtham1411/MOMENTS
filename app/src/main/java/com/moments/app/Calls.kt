@@ -15,6 +15,11 @@ import android.os.Build
 import android.webkit.*
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.font.FontWeight
@@ -39,7 +44,10 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.core.app.NotificationCompat
 import androidx.webkit.WebViewAssetLoader
 import kotlinx.coroutines.*
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.cos
 import kotlin.math.sin
 
 data class CallInfo(val peer: Long, val name: String, val id: String, val video: Boolean, val outgoing: Boolean)
@@ -141,36 +149,105 @@ fun CallLayer() {
     Calls.active?.let { CallScreen(it) }
 }
 
-/** The whole screen rings: waves spread from the caller while a rocket circles. */
+/** The whole screen rings: drifting lights, rising sparks, a beating picture and a rocket circling it. */
 @Composable
 private fun Incoming(c: CallInfo, accept: () -> Unit, decline: () -> Unit) {
     Dialog({}, DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = false, dismissOnClickOutside = false)) {
         val time = rememberClock(c.id)
-        Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF3A1240), Color(0xFF14060F)))).padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally) {
-            RocketHero(Modifier.fillMaxWidth().height(130.dp))
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Canvas(Modifier.fillMaxSize()) {
-                    for (i in 0..3) {
-                        val q = (time.value % 2000) / 2000f + i * 0.25f
-                        val f = q % 1f
-                        drawCircle(Color(0xFFFF6F91).copy(alpha = (1f - f) * 0.6f), 60.dp.toPx() + 110.dp.toPx() * f, style = Stroke(4.dp.toPx() * (1f - f) + 1f))
+        val tones = listOf(Color(0xFFFFD45A), Color(0xFFFF9EC0), Color.White, Color(0xFFB99CFF))
+        Box(Modifier.fillMaxSize().background(Color(0xFF14060F))) {
+            Canvas(Modifier.fillMaxSize()) {
+                val s = time.value / 1000f
+                fun glow(x: Float, y: Float, r: Float, color: Color) = drawCircle(Brush.radialGradient(listOf(color, Color.Transparent), Offset(x, y), r), r, Offset(x, y))
+                glow(size.width * (0.5f + 0.4f * sin(s * 0.7f)), size.height * (0.18f + 0.05f * cos(s * 0.9f)), size.width * 0.85f, Color(0x8C9628AA))
+                glow(size.width * (0.5f + 0.45f * cos(s * 0.5f)), size.height * (0.62f + 0.08f * sin(s * 0.8f)), size.width * 0.9f, Color(0x73FF5082))
+                glow(size.width * (0.5f + 0.35f * sin(s * 1.1f + 2f)), size.height * 0.92f, size.width * 0.75f, Color(0x59FFAA5A))
+                for (i in 0 until 40) {
+                    val x = (i * 0.618f % 1f) * size.width + sin(s + i) * 14.dp.toPx()
+                    val y = (((i * 0.377f - s * (0.02f + (i % 7) * 0.009f)) % 1f + 1f) % 1f) * size.height
+                    drawCircle(tones[i % 4].copy(alpha = 0.3f + 0.6f * abs(sin(s * 2f + i))), (1 + i % 3).dp.toPx(), Offset(x, y))
+                }
+            }
+            Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Spacer(Modifier.height(20.dp))
+                Text(if (c.video) "INCOMING VIDEO CALL" else "INCOMING VOICE CALL", Modifier.graphicsLayer { alpha = 0.55f + 0.45f * abs(sin(time.value / 350f)) },
+                    color = Color(0xFFFFC9A8), fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 4.sp)
+                Spacer(Modifier.height(10.dp))
+                // The name drops in one letter at a time.
+                Row {
+                    c.name.take(18).forEachIndexed { i, ch ->
+                        Text("$ch", Modifier.graphicsLayer {
+                            val q = ((time.value - i * 60f) / 450f).coerceIn(0f, 1f)
+                            alpha = q; translationY = (1f - q) * -36.dp.toPx() + if (q >= 1f) sin(time.value / 260f - i * 0.5f) * 3.dp.toPx() else 0f
+                            val k = 1f + (1f - q) * 0.8f; scaleX = k; scaleY = k
+                        }, color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Bold)
                     }
                 }
-                Box(Modifier.size(124.dp).graphicsLayer { val k = 1f + 0.07f * sin(time.value / 140f); scaleX = k; scaleY = k }
-                    .clip(CircleShape).background(Brush.linearGradient(listOf(Color(0xFFFFC9A8), Color(0xFFFF6F91)))), contentAlignment = Alignment.Center) {
-                    Text(c.name.take(1).uppercase(), color = Color(0xFF2A0F14), fontSize = 52.sp, fontWeight = FontWeight.Bold)
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Canvas(Modifier.fillMaxSize()) {
+                        val s = time.value / 1000f
+                        val r = 74.dp.toPx()
+                        for (i in 0..3) {
+                            val f = (s / 1.8f + i / 4f) % 1f
+                            drawCircle(Color(0xFFFF6F91).copy(alpha = (1f - f) * 0.6f), r + f * 120.dp.toPx(), style = Stroke(5.dp.toPx() * (1f - f) + 1f))
+                        }
+                        for (i in 0 until 60) {
+                            val a = i / 60f * 2f * PI.toFloat() + s * 0.3f
+                            val v = 0.25f + 0.25f * sin(s * 6f + i * 0.5f) + 0.2f * abs(sin(s * 3f + i * 1.7f))
+                            val d = Offset(cos(a), sin(a))
+                            drawLine(Color.hsv((330f + i * 1.2f) % 360f, 0.6f, 1f), center + d * (r + 10.dp.toPx()), center + d * (r + 14.dp.toPx() + v * 40.dp.toPx()), 4.dp.toPx(), StrokeCap.Round)
+                        }
+                        rotate(s * 170f) { drawCircle(Brush.sweepGradient(listOf(Color(0xFFFFD45A), Color(0xFFFF6F91), Color(0xFF9A5CFF), Color(0xFFFFD45A))), r, style = Stroke(9.dp.toPx())) }
+                        fun at(q: Float) = center + Offset(cos(q) * minOf(size.width * 0.42f, 165.dp.toPx()), sin(q) * 66.dp.toPx() + cos(q) * 48.dp.toPx())
+                        val q = s * 2.6f
+                        var last = at(q)
+                        for (i in 1..28) {
+                            val point = at(q - i * 0.055f)
+                            val f = 1f - i / 29f
+                            drawLine(Color(0xFFFF9EC0).copy(alpha = f), last, point, 9.dp.toPx() * f, StrokeCap.Round)
+                            last = point
+                        }
+                        val here = at(q)
+                        val ahead = at(q + 0.05f) - here
+                        val w = 42.dp.toPx()
+                        translate(here.x, here.y) {
+                            rotate(atan2(ahead.y, ahead.x) * 180f / PI.toFloat(), Offset.Zero) {
+                                drawPath(Path().apply { moveTo(w / 2, 0f); lineTo(-w / 2, -w * 0.34f); lineTo(-w * 0.22f, 0f); close() }, Color.White)
+                                drawPath(Path().apply { moveTo(w / 2, 0f); lineTo(-w / 2, w * 0.34f); lineTo(-w * 0.22f, 0f); close() }, Color(0xFFFFC9D8))
+                            }
+                        }
+                    }
+                    // Beats like a heart, after zooming in.
+                    Box(Modifier.size(132.dp).graphicsLayer {
+                            val q = (time.value / 500f).coerceIn(0f, 1f)
+                            val beat = (time.value % 1100) / 1100f
+                            val k = q * (1f + (1f - q) * 0.9f) * (1f + if (beat < 0.3f) 0.12f * abs(sin(beat / 0.15f * PI.toFloat())) else 0f)
+                            scaleX = k; scaleY = k
+                        }.clip(CircleShape).background(Brush.linearGradient(listOf(Color(0xFFFFC9A8), Color(0xFFFF6F91)))), contentAlignment = Alignment.Center) {
+                        Text(c.name.take(1).uppercase(), color = Color(0xFF2A0F14), fontSize = 56.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+                Row(Modifier.fillMaxWidth().padding(bottom = 20.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    Waves(time, Color(0xFFE8455F)) { Round("✕", "Decline", Color(0xFFE8455F), Modifier, decline) }
+                    // The accept button keeps hopping.
+                    Waves(time, Color(0xFF2FBF71)) { Round("✓", "Accept", Color(0xFF2FBF71), Modifier.graphicsLayer { translationY = -abs(sin(time.value / 220f)) * 14.dp.toPx() }, accept) }
                 }
             }
-            Text(c.name, color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Bold)
-            Text(if (c.video) "Video call" else "Voice call", color = Dim)
-            Spacer(Modifier.height(36.dp))
-            Row(Modifier.fillMaxWidth().padding(bottom = 24.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-                Round("✕", "Decline", Color(0xFFE8455F), Modifier, decline)
-                // The accept button keeps hopping.
-                Round("✓", "Accept", Color(0xFF2FBF71), Modifier.graphicsLayer { translationY = -abs(sin(time.value / 220f)) * 12.dp.toPx() }, accept)
+        }
+    }
+}
+
+/** Rings spreading out from a button. */
+@Composable
+private fun Waves(time: State<Long>, color: Color, button: @Composable () -> Unit) {
+    Box(contentAlignment = Alignment.TopCenter) {
+        Canvas(Modifier.size(width = 120.dp, height = 76.dp)) {
+            for (i in 0..2) {
+                val f = (time.value / 1400f + i / 3f) % 1f
+                drawCircle(color.copy(alpha = (1f - f) * 0.55f), 38.dp.toPx() + f * 34.dp.toPx(), style = Stroke(3.dp.toPx()))
             }
         }
+        button()
     }
 }
 
