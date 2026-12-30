@@ -107,7 +107,7 @@ object Near {
         if (!store.showNearby) return
         val day = System.currentTimeMillis() / 86_400_000
         val told = if (prefs(ctx).getLong("day", 0) == day) prefs(ctx).getStringSet("told", emptySet())!! else emptySet()
-        val fresh = Cloud.nearby(km(ctx)).filter { it.id !in told && it.id !in store.blocked && it.id !in store.accepted }
+        val fresh = Cloud.nearby(km(ctx)).filter { it.id !in told && it.id !in store.blocked }
         if (fresh.isEmpty()) return
         prefs(ctx).edit().putLong("day", day).putStringSet("told", told + fresh.map { it.id }).apply()
         val more = if (fresh.size > 1) " and ${fresh.size - 1} more are" else " is"

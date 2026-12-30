@@ -128,19 +128,12 @@ class Store(private val ctx: Context) {
         runCatching { val a = JSONArray(p.getString("notes", "[]")); for (i in 0 until a.length()) notes.add(a.getString(i)) }
         blocked.addAll(p.getStringSet("blocked", emptySet())!!)
         accepted.addAll(p.getStringSet("accepted", emptySet())!!)
-        runCatching {
-            val o = JSONObject(p.getString("peers", "{}")!!)
-            o.keys().forEach { k -> peers[k] = personFrom(k, o.getJSONObject(k)) }
-        }
+        loadPeople()
         runCatching {
             val a = JSONArray(p.getString("posts", "[]"))
             for (i in 0 until a.length()) a.getJSONObject(i).let {
                 posts.add(Post(it.getLong("id"), it.getString("a"), it.getString("t"), it.optString("p"), it.optInt("l"), it.optBoolean("ld"), it.optBoolean("m"), it.optString("u"), it.optString("k")))
             }
-        }
-        runCatching {
-            val o = JSONObject(p.getString("chats", "{}")!!)
-            o.keys().forEach { k -> val a = o.getJSONArray(k); chats[k] = List(a.length()) { a.getJSONObject(it).let { m -> val at = m.optLong("at", System.currentTimeMillis()); Msg(m.getBoolean("m"), m.getString("t"), at, m.optLong("id", at), m.optString("r"), m.optString("p"), m.optString("k")) } } }
         }
         loadExtras()
         removeDemoContent()
@@ -150,7 +143,8 @@ class Store(private val ctx: Context) {
 
     fun notify(text: String, route: String = "activity", title: String = "Moments") {
         notes.add(0, text)
-        if (!Link.inFront) Notes.show(ctx, text, route, title)
+        // Likes and my own actions stay quiet while the app is open; messages, requests and people near me do not.
+        if (!Link.inFront || route != "activity") Notes.show(ctx, text, route, title)
         while (notes.size > 50) notes.removeAt(notes.lastIndex)
         unread++
         p.edit().putString("notes", JSONArray(notes.toList()).toString()).putInt("unread", unread).apply()
@@ -220,6 +214,33 @@ class Store(private val ctx: Context) {
         p.edit().putStringSet("interests", interests.toSet()).apply()
     }
     /** Forgets everything that belongs to one account. */
+    private fun loadPeople() {
+        runCatching {
+            val o = JSONObject(p.getString("peers", "{}")!!)
+            o.keys().forEach { k -> peers[k] = personFrom(k, o.getJSONObject(k)) }
+        }
+        runCatching {
+            val o = JSONObject(p.getString("chats", "{}")!!)
+            o.keys().forEach { k -> val a = o.getJSONArray(k); chats[k] = List(a.length()) { a.getJSONObject(it).let { m -> val at = m.optLong("at", System.currentTimeMillis()); Msg(m.getBoolean("m"), m.getString("t"), at, m.optLong("id", at), m.optString("r"), m.optString("p"), m.optString("k")) } } }
+        }
+    }
+
+    /** Keeps one account's chats aside while another account uses this phone. */
+    fun stash(id: Long, since: Long) {
+        p.edit().putString("chats_$id", p.getString("chats", "{}")).putString("peers_$id", p.getString("peers", "{}"))
+            .putStringSet("accepted_$id", accepted.toSet()).putStringSet("friends_$id", friends.toSet()).putLong("since_$id", since).apply()
+    }
+
+    /** Brings them back, and says up to which message they go. */
+    fun restore(id: Long): Long {
+        val chat = p.getString("chats_$id", null) ?: return 0
+        p.edit().putString("chats", chat).putString("peers", p.getString("peers_$id", "{}"))
+            .putStringSet("accepted", p.getStringSet("accepted_$id", emptySet())).putStringSet("friends", p.getStringSet("friends_$id", emptySet())).apply()
+        accepted.addAll(p.getStringSet("accepted", emptySet())!!); friends.addAll(p.getStringSet("friends", emptySet())!!)
+        loadPeople()
+        return p.getLong("since_$id", 0)
+    }
+
     fun clearContent() {
         File(ctx.filesDir, "design.json").delete()
         posts.clear(); chats.clear(); stories.clear(); peers.clear(); comments.clear(); events.clear(); saved.clear()

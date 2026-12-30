@@ -152,9 +152,15 @@ object Cloud {
         // A different account must not see what the last one left on this phone.
         val same = prefs.getLong("last", 0) == id
         val since = if (same) prefs.getLong("since", 0) else 0
-        if (!same) { store.clearContent(); WebStorage.getInstance().deleteAllData() }
+        var from = since
+        if (!same) {
+            val last = prefs.getLong("last", 0)
+            if (last != 0L) store.stash(last, prefs.getLong("since", 0))
+            store.clearContent(); WebStorage.getInstance().deleteAllData()
+            from = store.restore(id)
+        }
         token = reply.getString("token"); me = id
-        prefs.edit().clear().putString("token", token).putLong("me", id).putLong("last", id).putLong("since", since).putString("user", who.getString("username")).putInt("v", 2).apply()
+        prefs.edit().clear().putString("token", token).putLong("me", id).putLong("last", id).putLong("since", from).putString("user", who.getString("username")).putInt("v", 2).apply()
         var card = CardStyle(name = who.getString("name"))
         val tags = who.optString("tags")
         if (tags.isNotEmpty()) store.setInterests(tags.split(",").map { it.trim() }.filter { it.isNotEmpty() })
@@ -407,7 +413,13 @@ object Cloud {
     }
     suspend fun take(call: String) = ext("take", JSONObject().put("call", call)).getJSONArray("signals")
     suspend fun ring() = ext("ring")
-    suspend fun ice(): String = ext("ice").opt("iceServers")?.let { if (it is JSONObject) "[$it]" else it.toString() } ?: "[]"
+    private var relay = ""
+    private var relayAt = 0L
+    suspend fun ice(): String {
+        if (relay.isEmpty() || System.currentTimeMillis() - relayAt > 3_600_000) { relay = freshIce(); relayAt = System.currentTimeMillis() }
+        return relay
+    }
+    private suspend fun freshIce(): String = ext("ice").opt("iceServers")?.let { if (it is JSONObject) "[$it]" else it.toString() } ?: "[]"
     suspend fun beat() { ext("beat") }
     suspend fun near() { ext("near") }
 
@@ -665,6 +677,7 @@ object Cloud {
                 try {
                     sync()
                     Calls.check()
+                    if (tick % 10 == 5) Near.look(app)
                     if (tick % 4 == 0 || Link.reading == null && tick % 3 == 0) refresh()
                 } catch (e: CancellationException) { throw e }
                 catch (e: CloudError) { if (e.status == 401) { logout(); store.logout() } else problem = e.message.orEmpty() }

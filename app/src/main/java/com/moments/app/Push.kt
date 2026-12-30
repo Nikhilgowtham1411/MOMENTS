@@ -12,7 +12,7 @@ class Push : FirebaseMessagingService() {
     override fun onMessageReceived(message: RemoteMessage) {
         runBlocking(Dispatchers.Main) {
             Shared.store(applicationContext)
-            if (!Cloud.on || Link.inFront) return@runBlocking
+            if (!Cloud.on) return@runBlocking
             withTimeoutOrNull(15_000) {
                 when (message.data["t"]) {
                     "call" -> runCatching { Calls.check() }

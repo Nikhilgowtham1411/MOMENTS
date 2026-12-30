@@ -8,12 +8,16 @@ video{position:absolute;object-fit:cover;background:#14060f}
 #who b{font-size:22px;display:block}#who span{font-size:13px;opacity:.8}
 #face{position:absolute;left:50%;top:38%;width:130px;height:130px;margin:-65px 0 0 -65px;border-radius:50%;background:linear-gradient(135deg,#ffc9a8,#ff6f91);display:grid;place-items:center;font-size:54px;animation:p 1.6s infinite}
 @keyframes p{0%{box-shadow:0 0 0 0 rgba(255,143,176,.55)}100%{box-shadow:0 0 0 34px rgba(255,143,176,0)}}
-#bar{position:absolute;bottom:28px;left:0;right:0;display:flex;justify-content:center;gap:14px;z-index:3}
+#end{display:none}
+#orbit{position:absolute;left:50%;top:38%;width:220px;height:220px;margin:-110px 0 0 -110px;border-radius:50%;border:2px dashed rgba(255,158,192,.45);animation:o 3s linear infinite}
+#orbit::after{content:"\2708";position:absolute;top:-16px;left:50%;font-size:28px;color:#fff;text-shadow:0 0 14px #ff9ec0}
+@keyframes o{to{transform:rotate(360deg)}}
+#bar{position:absolute;bottom:16px;left:0;right:0;display:flex;justify-content:center;gap:14px;z-index:3}
 button{width:60px;height:60px;border-radius:50%;border:1px solid rgba(255,255,255,.25);background:rgba(40,12,44,.85);color:#fff;font-size:12px}
 button.off{background:#fff;color:#2a0f14}#end{background:#e8455f}
 </style></head><body>
 <video id="remote" autoplay playsinline></video><video id="local" autoplay playsinline muted></video>
-<div id="face"></div>
+<div id="orbit"></div><div id="face"></div>
 <div id="who"><b id="name"></b><span id="state">Connecting…</span></div>
 <div id="bar"><button id="mute">Mute</button><button id="spk">Speaker</button><button id="cam">Camera</button><button id="flip">Flip</button><button id="end">End</button></div>
 <script>
@@ -24,7 +28,7 @@ if(!video){$('local').style.display='none';$('remote').style.opacity=0;$('cam').
 let pc,stream,facing='user',speaker=video,seconds=0,timer;
 if(speaker)$('spk').classList.add('off');
 const state=t=>$('state').textContent=t;
-const gathered=()=>new Promise(done=>{if(pc.iceGatheringState==='complete')return done();const t=setTimeout(done,2500);pc.addEventListener('icegatheringstatechange',()=>{if(pc.iceGatheringState==='complete'){clearTimeout(t);done()}})});
+const gathered=()=>new Promise(done=>{if(pc.iceGatheringState==='complete')return done();const t=setTimeout(done,2500);pc.addEventListener('icecandidate',e=>{if(e.candidate&&/ typ (relay|srflx)/.test(e.candidate.candidate))setTimeout(done,350)});pc.addEventListener('icegatheringstatechange',()=>{if(pc.iceGatheringState==='complete'){clearTimeout(t);done()}})});
 const pending=[];let prepared=false;
 window.onSignal=async(type,data)=>{
   if(!prepared){pending.push([type,data]);return}
@@ -43,7 +47,7 @@ window.onSignal=async(type,data)=>{
   pc.ontrack=e=>{$('remote').srcObject=e.streams[0]};
   pc.onconnectionstatechange=()=>{
     const s=pc.connectionState;
-    if(s==='connected'){if(video)$('face').style.display='none';if(!timer)timer=setInterval(()=>{seconds++;state(Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0'))},1000)}
+    if(s==='connected'){$('orbit').style.display='none';if(video)$('face').style.display='none';if(!timer)timer=setInterval(()=>{seconds++;state(Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0'))},1000)}
     else if(s==='failed'){state('Connection lost');setTimeout(()=>Call.end(),1500)}
   };
   prepared=true;

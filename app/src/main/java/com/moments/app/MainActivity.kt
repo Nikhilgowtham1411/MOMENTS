@@ -127,7 +127,7 @@ private fun App(store: Store) {
                             }
                         }
                         // Waiting requests follow me around the main screens.
-                        if (r in tabs.map { it.first }) RequestRocket(store, ::person)
+                        if (r == "nearby") RequestRocket(store, ::person)
                         }
                     }
                 }
