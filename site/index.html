@@ -9,13 +9,17 @@
 :root{--peach:#ffc9a8;--pink:#ff6f91;--plum:#1a0b22;--dim:#cdb9d8;--card:rgba(255,255,255,.07)}
 *{margin:0;padding:0;box-sizing:border-box}
 html{scroll-behavior:smooth}
-body{background:var(--plum);color:#fff;font-family:Outfit,system-ui,sans-serif;line-height:1.55;overflow-x:hidden}
+body{-webkit-tap-highlight-color:transparent;background:var(--plum);color:#fff;font-family:Outfit,system-ui,sans-serif;line-height:1.55;overflow-x:hidden}
 body.intro{overflow:hidden}
-#sky{position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none}
-#show{position:fixed;inset:0;z-index:20;background:linear-gradient(#2b0f4a,#8a2f6b 55%,#ff8a7a);transition:opacity .7s,visibility .7s}
-#show canvas{width:100%;height:100%;display:block}
-#show.gone{opacity:0;visibility:hidden}
-#skip{position:absolute;right:16px;bottom:20px;background:rgba(0,0,0,.3);border:1px solid rgba(255,255,255,.3);color:#fff;border-radius:99px;padding:9px 20px;font:500 14px Outfit,sans-serif;cursor:pointer}
+#gl{position:fixed;left:0;top:0;width:100%;height:100%;z-index:0;display:block}
+#skip{position:fixed;right:16px;bottom:20px;z-index:20;background:rgba(0,0,0,.35);border:1px solid rgba(255,255,255,.35);color:#fff;border-radius:99px;padding:9px 20px;font:500 14px Outfit,sans-serif;cursor:pointer;display:none}
+body.intro #skip{display:block}
+#load{position:fixed;inset:0;z-index:15;display:grid;place-items:center;font-size:52px;color:var(--pink);background:var(--plum);transition:opacity .6s,visibility .6s}
+#load span{animation:spin 1.6s linear infinite}
+body.gl #load,body.no3d #load{opacity:0;visibility:hidden}
+body.no3d{background:linear-gradient(#2b0f4a,#1a0b22 70%)}
+body.intro main{opacity:0;pointer-events:none}
+main{transition:opacity 1s}
 main{position:relative;z-index:1;max-width:1040px;margin:auto;padding:0 20px}
 nav{display:flex;justify-content:space-between;align-items:center;padding:18px 0;font-weight:800;font-size:22px}
 a.btn{display:inline-block;text-decoration:none;font-weight:700;color:#2a0f14;background:linear-gradient(135deg,var(--peach),var(--pink));padding:15px 30px;border-radius:99px;box-shadow:0 8px 34px rgba(255,111,145,.45);transition:transform .2s}
@@ -72,19 +76,44 @@ ol li::before{content:counter(s);position:absolute;left:16px;top:50%;margin-top:
 .end{text-align:center;padding:70px 0}
 footer{text-align:center;color:var(--dim);font-size:14px;padding:30px 0 40px;border-top:1px solid rgba(255,255,255,.1)}
 footer a{color:var(--peach)}
+header{min-height:100svh;align-content:flex-start;justify-content:flex-start;padding-top:5vh}
+.words{flex:0 1 520px;text-shadow:0 2px 18px rgba(20,5,35,.75)}
+.hint{position:absolute;left:0;right:0;top:calc(100svh - 46px);text-align:center;font-size:13px;letter-spacing:3px;color:#ffe3ea;text-shadow:0 1px 8px #000;animation:float 2s ease-in-out infinite;pointer-events:none}
+nav,h2,.sub,footer{text-shadow:0 2px 14px rgba(20,5,35,.85)}
+.sub{color:#f1e3f7}
+.box,ol li{background:rgba(32,10,46,.55);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);box-shadow:0 18px 50px rgba(10,0,20,.35),inset 0 1px 0 rgba(255,255,255,.14)}
+.box{position:relative;overflow:hidden}
+.box::after{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(220px circle at var(--mx,50%) var(--my,-40%),rgba(255,170,200,.22),transparent 70%)}
+.showcase{display:flex;justify-content:center;padding:30px 0}
+.end{min-height:100svh;display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start;text-align:left}
+.end h2,.end .sub{text-align:left}
+a.btn{position:relative;overflow:hidden;touch-action:manipulation}
+a.btn:active{transform:scale(.94)}
+.ripple{position:absolute;border-radius:50%;background:rgba(255,255,255,.6);transform:scale(0);animation:rip .6s ease-out forwards;pointer-events:none}
+@keyframes rip{to{transform:scale(1);opacity:0}}
+.words h1 em{text-shadow:none;filter:drop-shadow(0 2px 10px rgba(20,5,35,.8))}
+.words p,.words .note{color:#fbeefb}
+header::before{content:"";position:absolute;left:-50vw;right:-50vw;top:-90px;height:80%;z-index:-1;pointer-events:none;background:linear-gradient(rgba(18,4,32,.62),rgba(18,4,32,.45) 60%,transparent)}
+html{overflow-x:clip}
+.end p{color:#fff}
 </style></head>
 <body class="intro">
-<div id="show"><canvas id="flight" aria-label="A paper plane pulls a banner reading Welcome to Moments"></canvas><button id="skip">Skip ›</button></div>
-<canvas id="sky"></canvas>
+<canvas id="gl" aria-label="An aeroplane pulls a banner reading Welcome to Moments, the right place to find your moment"></canvas>
+<div id="load"><span>✿</span></div>
+<button id="skip">Skip ›</button>
 <main>
 <nav><span>✿ Moments</span><a class="btn small" href="https://github.com/Nikhilgowtham1411/MOMENTS/releases/latest/download/Moments.apk">Download</a></nav>
-<header>
+<header style="position:relative">
   <div class="words">
     <h1>The right place to <em>find your moment</em></h1>
     <p>Share your day, and find company for a movie, an event or a long journey. One app, your own ID card, your own style.</p>
     <a class="btn pulse" href="https://github.com/Nikhilgowtham1411/MOMENTS/releases/latest/download/Moments.apk">⬇ Download for Android</a>
     <div class="note">Free • Android 8 and newer • 18+ only</div>
   </div>
+  <div class="hint">SCROLL TO FLY ↓</div>
+</header>
+
+<div class="showcase">
   <div class="phone" aria-hidden="true">
     <b>✿ Moments</b>
     <div class="id"><div class="face">A</div><b>Your ID card</b><br><span class="chip">Movies</span><span class="chip">Music</span><span class="chip ok">✓ Verified</span></div>
@@ -92,7 +121,7 @@ footer a{color:var(--peach)}
     <div class="bubble me">Count me in!</div>
     <div class="bubble">See you at 6 ✨</div>
   </div>
-</header>
+</div>
 
 <h2>Everything in one place</h2><p class="sub">Built to feel like Moments, not like every other app.</p>
 <div class="grid">
@@ -117,78 +146,25 @@ footer a{color:var(--peach)}
   <li>If your phone asks, allow your browser to install apps.</li>
   <li>Open Moments, create your account and confirm your email.</li>
 </ol>
-<div class="end"><h2>Your next moment is waiting</h2><p class="sub">Updates arrive inside the app.</p><a class="btn pulse" href="https://github.com/Nikhilgowtham1411/MOMENTS/releases/latest/download/Moments.apk">⬇ Get Moments</a></div>
+<div class="end" id="end"><h2>Your next moment is waiting</h2><p class="sub">Updates arrive inside the app.</p><a class="btn pulse" href="https://github.com/Nikhilgowtham1411/MOMENTS/releases/latest/download/Moments.apk">⬇ Get Moments</a></div>
 <footer>Moments • Questions or problems: <a href="mailto:find.ur.moments@gmail.com">find.ur.moments@gmail.com</a></footer>
 </main>
+
+
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
 <script>
-const $=id=>document.getElementById(id);
-function fit(c){const d=Math.min(devicePixelRatio||1,2),w=innerWidth,h=innerHeight;if(c.width!==Math.round(w*d)||c.height!==Math.round(h*d)){c.width=w*d;c.height=h*d}const x=c.getContext('2d');x.setTransform(d,0,0,d,0,0);return[x,w,h]}
-// The paper the plane pulls, drawn once and then waved slice by slice.
-function makeBanner(){
-  // Phones get a taller paper with bigger words.
-  const tall=innerWidth<600,c=document.createElement('canvas'),W=tall?600:900,H=tall?250:170;c.width=W;c.height=H;const x=c.getContext('2d');
-  const g=x.createLinearGradient(0,0,0,H);g.addColorStop(0,'#fffaf4');g.addColorStop(1,'#ffe3d3');x.fillStyle=g;
-  x.beginPath();x.moveTo(0,6);x.lineTo(W,6);x.lineTo(W-40,H/2);x.lineTo(W,H-6);x.lineTo(0,H-6);x.fill();
-  x.fillStyle='#ff6f91';x.fillRect(0,6,W-4,7);x.fillRect(0,H-13,W-4,7);
-  x.textAlign='center';x.textBaseline='middle';
-  const line=(t,y,f,col)=>{x.fillStyle=col;x.font=f+' Outfit,sans-serif';x.fillText(t,W/2-18,y,W-80)};
-  if(tall){line('Welcome to Moments ✿',75,'800 54px','#3a1246');line('the right place to find',142,'500 40px','#c2416a');line('your moment',192,'500 40px','#c2416a')}
-  else{line('Welcome to Moments ✿',66,'800 58px','#3a1246');line('the right place to find your moment',123,'500 34px','#c2416a')}
-  return c;
-}
-function plane(x,w){
-  const P=(c,pts)=>{x.fillStyle=c;x.beginPath();pts.forEach((p,i)=>i?x.lineTo(p[0]*w,p[1]*w):x.moveTo(p[0]*w,p[1]*w));x.closePath();x.fill()};
-  P('#ffffff',[[.55,0],[-.5,-.42],[-.2,0]]);P('#ffc9d8',[[.55,0],[-.5,.42],[-.2,0]]);P('#e5759a',[[.55,0],[-.2,0],[-.3,.26]]);
-}
-let banner,start,done=false;
-const clouds=Array.from({length:9},(_,i)=>({x:Math.random(),y:.08+Math.random()*.85,r:40+Math.random()*70,v:.01+Math.random()*.03}));
-function finish(){if(done)return;done=true;$('show').classList.add('gone');document.body.classList.remove('intro')}
-$('skip').onclick=finish;
-function show(t){
-  if(done)return;
-  start=start||t;const s=(t-start)/1000;
-  const[x,W,H]=fit($('flight'));x.clearRect(0,0,W,H);
-  for(const c of clouds){const cx=(((c.x-s*c.v*3)%1.4)+1.4)%1.4*W-W*.2,cy=c.y*H,r=c.r*.7;x.fillStyle='rgba(255,255,255,.1)';x.beginPath();for(const[dx,dy,k]of[[-1.1,.15,.55],[-.4,-.15,.8],[.45,-.05,.7],[1.1,.18,.5]]){x.moveTo(cx+dx*r+r*k,cy+dy*r);x.ellipse(cx+dx*r,cy+dy*r,r*k,r*k*.62,0,0,7)}x.fill()}
-  // Banner and plane together; they slow in the middle so the words can be read.
-  const pw=Math.min(W*.15,130),thread=pw*.55,bw=Math.min(W*.96-pw-thread,760),IW=banner.width,IH=banner.height,bh=bw*IH/IW;
-  const middle=(W-(pw+thread+bw))/2+pw/2;
-  const ease=q=>1-Math.pow(1-q,3);
-  let px;
-  if(s<2)px=W+pw-(W+pw-middle)*ease(s/2);
-  else if(s<4.6)px=middle-(s-2)*6;
-  else px=middle-15.6-Math.pow((s-4.6)/1.3,2)*(W+bw+pw);
-  const py=H*.44+Math.sin(s*2.4)*14;
-  const bx=px+pw*.5+thread;
-  const wave=i=>Math.sin(s*7-i*.17)*(2+i*.1)*Math.min(1,W/900+.3);
-  // Smoke of little hearts and sparks behind everything.
-  for(let i=0;i<26;i++){const a=(s*.9+i/26)%1;x.globalAlpha=(1-a)*.8;x.fillStyle=['#ffd45a','#ff9ec0','#fff'][i%3];x.beginPath();x.arc(px+a*(bw+thread+pw),py+Math.sin(i*5+s*3)*bh*.9+a*20,1+(i%3),0,7);x.fill()}
-  x.globalAlpha=1;
-  x.strokeStyle='#fff';x.lineWidth=1.6;
-  const mid=py+wave(0);
-  for(const end of[-bh*.42,bh*.42]){x.beginPath();x.moveTo(px-pw*.2,py);x.quadraticCurveTo(px+pw*.5+thread*.4,py+end*.2+10,bx,mid+end);x.stroke()}
-  const slices=60,sw=IW/slices,dw=bw/slices;
-  for(let i=0;i<slices;i++){const dy=py+wave(i)-bh/2;x.drawImage(banner,i*sw,0,sw,IH,bx+i*dw,dy,dw+1,bh);const shade=Math.cos(s*7-i*.17);if(shade<0){x.fillStyle='rgba(90,20,70,'+(-shade*.16)+')';x.fillRect(bx+i*dw,dy+2,dw,bh-4)}}
-  x.save();x.translate(px,py);x.scale(-1,1);x.rotate(Math.sin(s*2.4+1)*.08);plane(x,pw);x.restore();
-  if(s>5.9)finish();else requestAnimationFrame(show);
-}
-// Behind the page: drifting light and small planes passing by.
-const stars=Array.from({length:60},()=>({x:Math.random(),y:Math.random(),r:Math.random()*2+.5,p:Math.random()*7}));
-function sky(t){
-  const s=t/1000,[x,W,H]=fit($('sky'));x.clearRect(0,0,W,H);
-  const glow=(a,b,r,c)=>{const g=x.createRadialGradient(a,b,0,a,b,r);g.addColorStop(0,c);g.addColorStop(1,'rgba(0,0,0,0)');x.fillStyle=g;x.fillRect(0,0,W,H)};
-  glow(W*(.2+.15*Math.sin(s*.3)),H*.2,Math.max(W,H)*.5,'rgba(140,45,165,.4)');
-  glow(W*(.8+.15*Math.cos(s*.25)),H*(.7+.1*Math.sin(s*.4)),Math.max(W,H)*.5,'rgba(255,85,135,.26)');
-  for(const p of stars){x.globalAlpha=.2+.6*Math.abs(Math.sin(s+p.p));x.fillStyle='#ffd9e6';x.beginPath();x.arc(p.x*W,((p.y-scrollY*.0002*p.r)%1+1)%1*H,p.r,0,7);x.fill()}
-  x.globalAlpha=.55;
-  const q=(s%11)/7;
-  if(q<1){const px=-60+(W+120)*q,py=H*.75-q*H*.55+Math.sin(q*12)*40;x.setLineDash([3,9]);x.strokeStyle='#ff9ec0';x.beginPath();for(let k=q;k>Math.max(0,q-.25);k-=.01)x.lineTo(-60+(W+120)*k,H*.75-k*H*.55+Math.sin(k*12)*40);x.stroke();x.setLineDash([]);x.save();x.translate(px,py);x.rotate(Math.atan2(-H*.55+Math.cos(q*12)*480,W+120));plane(x,34);x.restore()}
-  x.globalAlpha=1;requestAnimationFrame(sky);
-}
-requestAnimationFrame(sky);
-const begin=()=>{if(banner)return;banner=makeBanner();requestAnimationFrame(show)};
-(document.fonts?Promise.all([document.fonts.load('800 58px Outfit'),document.fonts.load('500 34px Outfit')]):Promise.resolve()).then(begin,begin);
-setTimeout(begin,1500);
+// Page behaviour that works even if 3D does not.
+const root=document.body;
+function plain(){if(!root.classList.contains('gl')){root.classList.add('no3d');root.classList.remove('intro')}}
+setTimeout(plain,12000);
 const eye=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('in');eye.unobserve(e.target)}}),{threshold:.15});
-document.querySelectorAll('.box').forEach((b,i)=>{b.style.transitionDelay=(i%3)*.1+'s';eye.observe(b)});
+document.querySelectorAll('.box').forEach((b,i)=>{b.style.transitionDelay=(i%3)*.1+'s';eye.observe(b);
+  b.addEventListener('pointermove',e=>{const r=b.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;b.style.setProperty('--mx',x+'px');b.style.setProperty('--my',y+'px');b.style.transitionDelay='0s';b.style.transform=`perspective(700px) rotateX(${(.5-y/r.height)*9}deg) rotateY(${(x/r.width-.5)*9}deg)`});
+  const flat=()=>b.style.transform='';b.addEventListener('pointerleave',flat);b.addEventListener('pointercancel',flat);b.addEventListener('pointerup',flat)});
+document.querySelectorAll('a.btn').forEach(a=>{
+  a.addEventListener('pointerdown',e=>{const r=a.getBoundingClientRect(),d=r.width*2.2,s=document.createElement('span');s.className='ripple';s.style.cssText=`width:${d}px;height:${d}px;left:${e.clientX-r.left-d/2}px;top:${e.clientY-r.top-d/2}px`;a.appendChild(s);setTimeout(()=>s.remove(),650)});
+  a.addEventListener('pointermove',e=>{if(e.pointerType!=='mouse')return;const r=a.getBoundingClientRect();a.style.transform=`translate(${(e.clientX-r.left-r.width/2)*.18}px,${(e.clientY-r.top-r.height/2)*.35}px)`});
+  a.addEventListener('pointerleave',()=>a.style.transform='');
+  a.addEventListener('click',()=>{dispatchEvent(new Event('moments:download'));navigator.vibrate&&navigator.vibrate(30)})});
 </script>
-</body></html>
+<script type="module" src="scene.js" onerror="plain()"></script></body></html>
