@@ -2,7 +2,7 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Moments • The right place to find your moment</title>
 <meta name="description" content="Moments is a free Android app to share your moments and find company for movies, events and journeys.">
-<meta name="theme-color" content="#1a0b22">
+<meta name="theme-color" content="#090b22">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;500;700;800&display=swap" rel="stylesheet">
 <style>
@@ -17,7 +17,7 @@ body.intro #skip{display:block}
 #load{position:fixed;inset:0;z-index:15;display:grid;place-items:center;font-size:52px;color:var(--pink);background:var(--plum);transition:opacity .6s,visibility .6s}
 #load span{animation:spin 1.6s linear infinite}
 body.gl #load,body.no3d #load{opacity:0;visibility:hidden}
-body.no3d{background:linear-gradient(#2b0f4a,#1a0b22 70%)}
+body.no3d{background:linear-gradient(#151a45,#090b22 70%)}
 body.intro main{opacity:0;pointer-events:none}
 main{transition:opacity 1s}
 main{position:relative;z-index:1;max-width:1040px;margin:auto;padding:0 20px}
@@ -93,21 +93,31 @@ a.btn:active{transform:scale(.94)}
 @keyframes rip{to{transform:scale(1);opacity:0}}
 .words h1 em{text-shadow:none;filter:drop-shadow(0 2px 10px rgba(20,5,35,.8))}
 .words p,.words .note{color:#fbeefb}
-header::before{content:"";position:absolute;left:-50vw;right:-50vw;top:-90px;height:80%;z-index:-1;pointer-events:none;background:linear-gradient(rgba(18,4,32,.62),rgba(18,4,32,.45) 60%,transparent)}
+header::before{content:"";position:absolute;left:-50vw;right:-50vw;top:-90px;height:62%;z-index:-1;pointer-events:none;background:linear-gradient(rgba(5,7,26,.5),transparent)}
 html{overflow-x:clip}
 .end p{color:#fff}
+.star{width:1em;height:1em;fill:currentColor;vertical-align:-.12em;filter:drop-shadow(0 0 6px rgba(255,255,255,.55))}
+.brand{display:inline-flex;align-items:center;gap:.36em;font-weight:700;letter-spacing:.2px}
+.brand .star{vertical-align:0}
+#load .star{font-size:52px;color:#fff}
+.story b .star{color:#fff}
+.orb{width:76px;height:76px;border-radius:26px;display:grid;place-items:center;background:linear-gradient(135deg,var(--peach),var(--pink));box-shadow:0 14px 34px rgba(255,111,145,.45),inset 0 2px 0 rgba(255,255,255,.55);animation:float 3s ease-in-out infinite}
+.orb svg,.ring svg{width:38px;height:38px;fill:none;stroke:#2a0f14;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.ring svg{width:32px;height:32px}
+:root{--plum:#090b22}
+.box,ol li{background:rgba(16,18,48,.55)}
 </style></head>
 <body class="intro">
 <canvas id="gl" aria-label="An aeroplane pulls a banner reading Welcome to Moments, the right place to find your moment"></canvas>
-<div id="load"><span>✿</span></div>
+<div id="load"><span><svg class="star" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 0C13.4 7.6 16.4 10.6 24 12C16.4 13.4 13.4 16.4 12 24C10.6 16.4 7.6 13.4 0 12C7.6 10.6 10.6 7.6 12 0Z"/></svg></span></div>
 <button id="skip">Skip ›</button>
 <main>
-<nav><span>✿ Moments</span><a class="btn small" href="https://github.com/Nikhilgowtham1411/MOMENTS/releases/latest/download/Moments.apk">Download</a></nav>
+<nav><span class="brand"><svg class="star" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 0C13.4 7.6 16.4 10.6 24 12C16.4 13.4 13.4 16.4 12 24C10.6 16.4 7.6 13.4 0 12C7.6 10.6 10.6 7.6 12 0Z"/></svg>Moments</span><a class="btn small" href="https://github.com/Nikhilgowtham1411/MOMENTS/releases/latest/download/Moments.apk">Download</a></nav>
 <header style="position:relative">
   <div class="words">
     <h1>The right place to <em>find your moment</em></h1>
     <p>Share your day, and find company for a movie, an event or a long journey. One app, your own ID card, your own style.</p>
-    <a class="btn pulse" href="https://github.com/Nikhilgowtham1411/MOMENTS/releases/latest/download/Moments.apk">⬇ Download for Android</a>
+    <a class="btn pulse" href="https://github.com/Nikhilgowtham1411/MOMENTS/releases/latest/download/Moments.apk">Download for Android</a>
     <div class="note">Free • Android 8 and newer • 18+ only</div>
   </div>
   <div class="hint">SCROLL TO FLY ↓</div>
@@ -115,22 +125,22 @@ html{overflow-x:clip}
 
 <div class="showcase">
   <div class="phone" aria-hidden="true">
-    <b>✿ Moments</b>
-    <div class="id"><div class="face">A</div><b>Your ID card</b><br><span class="chip">Movies</span><span class="chip">Music</span><span class="chip ok">✓ Verified</span></div>
-    <div class="bubble">Movie this evening? 🍿</div>
+    <b class="brand"><svg class="star" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 0C13.4 7.6 16.4 10.6 24 12C16.4 13.4 13.4 16.4 12 24C10.6 16.4 7.6 13.4 0 12C7.6 10.6 10.6 7.6 12 0Z"/></svg>Moments</b>
+    <div class="id"><div class="face">A</div><b>Your ID card</b><br><span class="chip">Movies</span><span class="chip">Music</span><span class="chip ok">Verified</span></div>
+    <div class="bubble">Movie this evening?</div>
     <div class="bubble me">Count me in!</div>
-    <div class="bubble">See you at 6 ✨</div>
+    <div class="bubble">See you at 6</div>
   </div>
 </div>
 
 <h2>Everything in one place</h2><p class="sub">Built to feel like Moments, not like every other app.</p>
 <div class="grid">
   <div class="box"><div class="art"><div class="radar"><i style="left:22px;top:30px"></i><i style="left:74px;top:62px;animation-delay:.8s"></i><i style="left:44px;top:84px;animation-delay:1.5s"></i></div></div><h3>Orbit</h3><p>See who chose to be shown within 1, 3, 5 or 11 km, and get an alert when someone is close. Hide yourself any time.</p></div>
-  <div class="box"><div class="art"><div class="ticket">ADMIT TWO 🎬</div></div><h3>Outings</h3><p>Make a plan for a movie or an event, share its link and bring people together.</p></div>
-  <div class="box"><div class="art"><div class="story"><b>🌸</b></div></div><h3>Bloom and stories</h3><p>Post photos, add music and text to your stories, like, comment and share with friends.</p></div>
-  <div class="box"><div class="art"><div class="lock">🔐</div></div><h3>Whisper</h3><p>Private chats locked end to end. Messages from strangers disappear after the time you pick.</p></div>
-  <div class="box"><div class="art"><div class="ring">📞</div></div><h3>Calls</h3><p>Voice and video calls inside the app, without sharing your phone number.</p></div>
-  <div class="box"><div class="art"><div class="tick ok">✓ Verified</div></div><h3>Real people first</h3><p>A live face check and an email code make fake accounts harder to create.</p></div>
+  <div class="box"><div class="art"><div class="ticket">ADMIT TWO</div></div><h3>Outings</h3><p>Make a plan for a movie or an event, share its link and bring people together.</p></div>
+  <div class="box"><div class="art"><div class="story"><b><svg class="star" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 0C13.4 7.6 16.4 10.6 24 12C16.4 13.4 13.4 16.4 12 24C10.6 16.4 7.6 13.4 0 12C7.6 10.6 10.6 7.6 12 0Z"/></svg></b></div></div><h3>Bloom and stories</h3><p>Post photos, add music and text to your stories, like, comment and share with friends.</p></div>
+  <div class="box"><div class="art"><div class="orb"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14.5v2.5"/></svg></div></div><h3>Whisper</h3><p>Private chats locked end to end. Messages from strangers disappear after the time you pick.</p></div>
+  <div class="box"><div class="art"><div class="ring"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/></svg></div></div><h3>Calls</h3><p>Voice and video calls inside the app, without sharing your phone number.</p></div>
+  <div class="box"><div class="art"><div class="tick ok">Verified</div></div><h3>Real people first</h3><p>An email code for every account, and a live face check for the Verified badge.</p></div>
 </div>
 
 <h2>Your safety</h2><p class="sub">Simple rules we follow.</p>
@@ -144,9 +154,9 @@ html{overflow-x:clip}
 <ol>
   <li>Tap <b>Download for Android</b> and open the file.</li>
   <li>If your phone asks, allow your browser to install apps.</li>
-  <li>Open Moments, create your account and confirm your email.</li>
+  <li>Open Moments, create your account and confirm your email. Verify later from My ID.</li>
 </ol>
-<div class="end" id="end"><h2>Your next moment is waiting</h2><p class="sub">Updates arrive inside the app.</p><a class="btn pulse" href="https://github.com/Nikhilgowtham1411/MOMENTS/releases/latest/download/Moments.apk">⬇ Get Moments</a></div>
+<div class="end" id="end"><h2>Your next moment is waiting</h2><p class="sub">Updates arrive inside the app.</p><a class="btn pulse" href="https://github.com/Nikhilgowtham1411/MOMENTS/releases/latest/download/Moments.apk">Get Moments</a></div>
 <footer>Moments • Questions or problems: <a href="mailto:find.ur.moments@gmail.com">find.ur.moments@gmail.com</a></footer>
 </main>
 
