@@ -18,7 +18,7 @@ class Push : FirebaseMessagingService() {
                     "call" -> runCatching { Calls.check() }
                     "feed" -> runCatching { Cloud.refresh() }
                     "near" -> runCatching { Near.look(applicationContext) }
-                    else -> runCatching { Cloud.sync() }
+                    else -> runCatching { Cloud.pushed = true; Cloud.sync() }
                 }
             }
         }

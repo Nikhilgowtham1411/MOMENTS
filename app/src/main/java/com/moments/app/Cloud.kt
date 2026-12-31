@@ -83,11 +83,12 @@ object Cloud {
         val to = when (path) {
             "ask", "answer", "friend" -> body.optLong("to")
             "comment" -> body.optLong("owner")
+            "follow" -> if (body.optBoolean("on")) body.optLong("to") else 0L
             "like" -> if (body.optBoolean("on")) body.optLong("owner") else 0L
             else -> 0L
         }
         if (to == 0L || to == me) return
-        val kind = if (path == "like" || path == "comment") "feed" else "sync"
+        val kind = if (path == "like" || path == "comment" || path == "follow") "feed" else "sync"
         scope.launch { runCatching { ext("poke", JSONObject().put("to", to).put("kind", kind)) } }
     }
 
@@ -352,6 +353,8 @@ object Cloud {
     /** Messages are locked on this phone with a key only the two people can work out. */
     /** Messages still on their way. */
     val sending = mutableStateListOf<Long>()
+    /** Set by a wake-up, so that receipts are read even when no chat is open. */
+    var pushed = false
     private val inOrder = Mutex()
     private val keyAge = HashMap<Long, Long>()
 
@@ -376,7 +379,8 @@ object Cloud {
                         if (small != null) file = blob(Crypto.seal(app, me, key, small))
                     }
                     val inside = JSONObject().put("t", m.text).put("l", m.link).toString().toByteArray()
-                    ext("message", JSONObject().put("to", n).put("text", "e1:" + Crypto.text(Crypto.seal(app, me, key, inside))).put("media", file))
+                    val reply = ext("message", JSONObject().put("to", n).put("text", "e1:" + Crypto.text(Crypto.seal(app, me, key, inside))).put("media", file))
+                    store.markSent(m.id, reply.optLong("at"))
                 }
                 store.markUnsent(m.id, false)
                 problem = ""
@@ -630,10 +634,51 @@ object Cloud {
                 }.getOrDefault("")
             } else if (file.isNotEmpty()) picture = runCatching { media(file) }.getOrDefault("")
             store.send(id, Msg(false, text, m.getLong("at"), photo = picture, link = link))
-            if (id !in store.silenced && (Link.reading != id || !Link.inFront)) store.notify(if (text.isNotBlank()) text.take(120) else "Sent you something", "chat:$id", store.nameOf(id))
+            if (id !in store.silenced && (Link.reading != id || !Link.inFront)) store.notify(if (text.isNotBlank()) text.take(120) else "Sent you something", "chat:$id", store.nameOf(id), keep = false)
             since = m.getLong("id")
             prefs.edit().putLong("since", since).apply()
         }
+        runCatching { receipts((0 until messages.length()).map { messages.getJSONObject(it).getLong("sender") }.toSet()) }
+    }
+
+    /** Tells senders their messages arrived or were seen, and learns the same about mine while a chat is open. */
+    private suspend fun receipts(arrived: Set<Long>) {
+        val open = Link.reading?.takeIf { Link.inFront && isCloud(it) }
+        for (n in arrived + listOfNotNull(open?.let { num(it) })) {
+            val id = "c_$n"
+            val last = store.chats[id]?.filter { !it.mine }?.maxOfOrNull { it.at } ?: continue
+            val mark = if (id == open) "seen_$id" else "got_$id"
+            if (last <= prefs.getLong(mark, 0L)) continue
+            ext("receipt", JSONObject().put("from", n).put("delivered", last).put("seen", if (id == open) last else 0L))
+            prefs.edit().putLong(mark, last).apply()
+        }
+        if (open != null || arrived.isNotEmpty() || pushed) {
+            val list = ext("receipts").getJSONArray("receipts")
+            for (i in 0 until list.length()) list.getJSONObject(i).let { store.receipt("c_${it.getLong("id")}", it.getLong("delivered"), it.getLong("seen")) }
+            pushed = false
+        }
+    }
+
+    /** Names of people who liked my posts or started following me. */
+    private suspend fun activity() {
+        val reply = ext("activity")
+        val first = !prefs.contains("told")
+        val told = prefs.getStringSet("told", emptySet())!!.toSet()
+        val now = HashSet<String>()
+        val likes = reply.getJSONArray("likes")
+        for (i in 0 until likes.length()) likes.getJSONObject(i).let {
+            val key = "l:${it.getLong("cid")}:${it.getLong("uid")}"
+            now.add(key)
+            if (key !in told) store.notify("${it.getString("name")} liked your post", quiet = first)
+        }
+        val follows = reply.getJSONArray("follows")
+        for (i in 0 until follows.length()) follows.getJSONObject(i).let {
+            val key = "f:${it.getLong("uid")}"
+            now.add(key)
+            if (key !in told) store.notify("${it.getString("name")} started following you", quiet = first)
+        }
+        // Old entries stay, so that liking again does not ring again.
+        prefs.edit().putStringSet("told", (told + now).toList().takeLast(2000).toSet()).apply()
     }
 
     /** Posts, comments, moments and public groups. */
@@ -652,11 +697,11 @@ object Cloud {
             val owner = o.getLong("uid")
             val id = o.getLong("cid")
             val old = if (owner == me) store.posts.firstOrNull { it.mine && it.id == id } else null
-            if (old != null && o.getInt("likes") > old.likes) store.notify(if (o.getInt("likes") == 1) "Someone liked your post" else "Your post has ${o.getInt("likes")} likes")
             val files = old?.photo ?: o.optString("media").split(",").filter { it.isNotEmpty() }.mapNotNull { runCatching { media(it) }.getOrNull() }.joinToString("|")
             fresh.add(Post(id, o.getString("name"), o.getString("text"), files, o.getInt("likes"), o.getInt("liked") == 1, owner == me,
                 if (owner == me) "" else "c_$owner", o.optString("link")))
         }
+        runCatching { activity() }
         store.cloudPosts(fresh.filter { it.authorId !in store.blocked }, waiting())
         for (p in fresh.filter { !it.mine && it.authorId !in store.peers }.distinctBy { it.authorId }.take(5)) runCatching { search(p.author) }
         val comments = reply.getJSONArray("comments")

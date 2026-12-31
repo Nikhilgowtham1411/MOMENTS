@@ -29,6 +29,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -36,6 +44,32 @@ import java.util.Locale
 
 private fun clock(at: Long) = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(at))
 private val Live = Color(0xFF5BE38B)
+
+/** How far my message got: sad when only sent, smiling when delivered, heart eyes once seen. */
+@Composable
+private fun StatusFace(state: Int) {
+    val label = listOf("Sent", "Delivered", "Seen")[state]
+    Canvas(Modifier.size(18.dp).background(Color.White, CircleShape).semantics { contentDescription = label }) {
+        val s = size.width
+        val black = Color(0xFF1B1B1B)
+        for (x in listOf(0.33f, 0.67f)) {
+            val c = Offset(s * x, s * 0.38f)
+            if (state < 2) drawCircle(black, s * 0.075f, c)
+            else {
+                val r = s * 0.15f
+                drawPath(Path().apply {
+                    moveTo(c.x, c.y + r)
+                    cubicTo(c.x - r * 1.6f, c.y - r * 0.1f, c.x - r * 0.7f, c.y - r * 1.4f, c.x, c.y - r * 0.45f)
+                    cubicTo(c.x + r * 0.7f, c.y - r * 1.4f, c.x + r * 1.6f, c.y - r * 0.1f, c.x, c.y + r)
+                    close()
+                }, Color(0xFFF50A0A))
+            }
+        }
+        // The mouth turns down until the message has arrived.
+        drawArc(black, if (state == 0) 215f else 35f, 110f, false, Offset(s * 0.27f, s * if (state == 0) 0.62f else 0.34f), Size(s * 0.46f, s * 0.4f),
+            style = Stroke(s * 0.085f, cap = StrokeCap.Round))
+    }
+}
 
 /** Avatar with a green dot while the person is connected. */
 @Composable
@@ -90,6 +124,7 @@ fun ChatThread(store: Store, id: String, onBack: () -> Unit, onPerson: () -> Uni
     val on = Link.reachable(id)
     val remote = Cloud.isCloud(id)
     DisposableEffect(id) { Link.reading = id; onDispose { Link.reading = null } }
+    LaunchedEffect(id, msgs.size) { if (!remote) Link.saw(id) }
     LaunchedEffect(id) { while (true) { store.purge(); delay(30_000) } }
     LaunchedEffect(msgs.size) { if (msgs.isNotEmpty()) list.animateScrollToItem(msgs.size - 1) }
     var shots by remember { mutableStateOf(0) }
@@ -152,7 +187,10 @@ fun ChatThread(store: Store, id: String, onBack: () -> Unit, onPerson: () -> Uni
                     }
                     if (m.mine && m.id in Cloud.sending) Flying()
                     else if (m.mine && "${m.id}" in store.unsent) Text("Not sent • tap to retry", Modifier.clickable { Cloud.message(id, m.text, m.photo, m.link, m) }.padding(6.dp), color = Rose, fontSize = 11.sp)
-                    else Text(clock(m.at) + if (m.mine) "  ✓" else "", Modifier.padding(horizontal = 6.dp, vertical = 2.dp), color = Dim, fontSize = 10.sp)
+                    else Row(Modifier.padding(horizontal = 6.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text(clock(m.at), color = Dim, fontSize = 10.sp)
+                        if (m.mine) StatusFace(store.status(id, m))
+                    }
                 }
             }
         }

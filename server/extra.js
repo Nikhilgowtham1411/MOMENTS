@@ -55,9 +55,10 @@ const api = {
     const to = Number(b.to) || 0, text = str(b.text, 7000), media = str(b.media, 32);
     if (!await friends(env, me, to)) return json({ error: "They have not accepted your request" }, 403);
     if (!text.startsWith("e1:") || (media && !/^[0-9a-f]{32}$/.test(media))) return json({ error: "Bad message" }, 400);
-    await q(env, "INSERT INTO messages(sender,recipient,text,link,media,at) VALUES(?,?,?,'',?,?)", me, to, text, media, Date.now()).run();
+    const at = Date.now();
+    await q(env, "INSERT INTO messages(sender,recipient,text,link,media,at) VALUES(?,?,?,'',?,?)", me, to, text, media, at).run();
     await push(env, to, "sync");
-    return json({});
+    return json({ at });
   },
   async signal(env, me, b) {
     const to = Number(b.to) || 0, type = str(b.type, 8), call = str(b.call, 32), data = str(b.data, 30000);
@@ -132,6 +133,32 @@ const api = {
     return json({});
   },
   // For requests, likes and comments, which are saved by the other Worker.
+  // How far the other person has received and read my messages. Only times are kept, never words.
+  async receipt(env, me, b) {
+    const from = Number(b.from) || 0, now = Date.now();
+    const seen = Math.min(Math.max(Number(b.seen) || 0, 0), now);
+    const got = Math.max(Math.min(Math.max(Number(b.delivered) || 0, 0), now), seen);
+    if (!got || !await friends(env, me, from)) return json({});
+    const old = await q(env, "SELECT delivered,seen FROM receipts WHERE sender=? AND recipient=?", from, me).first();
+    if (old && old.delivered >= got && old.seen >= seen) return json({});
+    await q(env, "INSERT INTO receipts(sender,recipient,delivered,seen) VALUES(?1,?2,?3,?4) ON CONFLICT(sender,recipient) DO UPDATE SET delivered=max(delivered,?3), seen=max(seen,?4)", from, me, got, seen).run();
+    await push(env, from, "sync");
+    return json({});
+  },
+
+  async receipts(env, me) {
+    const r = await q(env, "SELECT recipient id, delivered, seen FROM receipts WHERE sender=?", me).all();
+    return json({ receipts: r.results });
+  },
+
+  // Who liked my posts and who follows me.
+  async activity(env, me) {
+    const clear = "NOT EXISTS(SELECT 1 FROM blocks b WHERE (b.uid=?1 AND b.other=u.id) OR (b.uid=u.id AND b.other=?1))";
+    const likes = await q(env, "SELECT l.cid, u.id uid, u.name FROM likes l JOIN users u ON u.id=l.uid WHERE l.owner=?1 AND l.uid<>?1 AND " + clear + " LIMIT 300", me).all();
+    const follows = await q(env, "SELECT u.id uid, u.name FROM follows f JOIN users u ON u.id=f.uid WHERE f.other=?1 AND " + clear + " LIMIT 300", me).all();
+    return json({ likes: likes.results, follows: follows.results });
+  },
+
   async poke(env, me, b) {
     const to = Number(b.to) || 0;
     const blocked = await q(env, "SELECT 1 x FROM blocks WHERE (uid=?1 AND other=?2) OR (uid=?2 AND other=?1)", me, to).first();

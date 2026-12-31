@@ -125,6 +125,8 @@ class Store(private val ctx: Context) {
         friends.addAll(p.getStringSet("friends", emptySet())!!)
         silenced.addAll(p.getStringSet("silenced", emptySet())!!)
         interests.addAll(p.getStringSet("interests", setOf("Movies", "Music"))!!)
+        // Older versions also listed the words of chat messages here; that list is cleared once.
+        if (!p.getBoolean("notes2", false)) p.edit().remove("notes").remove("unread").putBoolean("notes2", true).apply()
         runCatching { val a = JSONArray(p.getString("notes", "[]")); for (i in 0 until a.length()) notes.add(a.getString(i)) }
         blocked.addAll(p.getStringSet("blocked", emptySet())!!)
         accepted.addAll(p.getStringSet("accepted", emptySet())!!)
@@ -141,12 +143,14 @@ class Store(private val ctx: Context) {
         purge()
     }
 
-    fun notify(text: String, route: String = "activity", title: String = "Moments") {
-        notes.add(0, text)
+    /** [keep] adds it to the Activity list; chat messages only ring. [quiet] only lists it. */
+    fun notify(text: String, route: String = "activity", title: String = "Moments", keep: Boolean = true, quiet: Boolean = false) {
         // Likes and my own actions stay quiet while the app is open; messages, requests and people near me do not.
-        if (!Link.inFront || route != "activity") Notes.show(ctx, text, route, title)
+        if (!quiet && (!Link.inFront || route != "activity")) Notes.show(ctx, text, route, title)
+        if (!keep) return
+        notes.add(0, text)
         while (notes.size > 50) notes.removeAt(notes.lastIndex)
-        unread++
+        if (!quiet) unread++
         p.edit().putString("notes", JSONArray(notes.toList()).toString()).putInt("unread", unread).apply()
     }
     fun readNotes() { unread = 0; p.edit().putInt("unread", 0).apply() }
@@ -483,6 +487,35 @@ class Store(private val ctx: Context) {
     fun markUnsent(id: Long, waiting: Boolean) {
         unsent = if (waiting) unsent + "$id" else unsent - "$id"
         p.edit().putStringSet("unsent_msgs", unsent).apply()
+    }
+
+    /** When the server got each of my messages, and how far each person has received and seen them. */
+    private val sentAt = mutableStateMapOf<String, Long>().apply {
+        runCatching { val o = JSONObject(p.getString("sent_at", "{}")!!); o.keys().forEach { put(it, o.getLong(it)) } }
+    }
+    private val receipts = mutableStateMapOf<String, Pair<Long, Long>>().apply {
+        runCatching { val o = JSONObject(p.getString("receipts", "{}")!!); o.keys().forEach { val a = o.getJSONArray(it); put(it, a.getLong(0) to a.getLong(1)) } }
+    }
+    fun markSent(id: Long, at: Long) {
+        if (at <= 0) return
+        sentAt["$id"] = at
+        sentAt.keys.sortedBy { it.toLong() }.dropLast(500).forEach { sentAt.remove(it) }
+        p.edit().putString("sent_at", JSONObject(sentAt.toMap()).toString()).apply()
+    }
+    fun receipt(from: String, delivered: Long, seen: Long) {
+        val old = receipts[from] ?: (0L to 0L)
+        val new = maxOf(old.first, delivered, seen) to maxOf(old.second, seen)
+        if (new == old) return
+        receipts[from] = new
+        val o = JSONObject()
+        receipts.forEach { (k, v) -> o.put(k, JSONArray().put(v.first).put(v.second)) }
+        p.edit().putString("receipts", o.toString()).apply()
+    }
+    /** 0 sent from this phone, 1 delivered, 2 seen. */
+    fun status(to: String, m: Msg): Int {
+        val at = sentAt["${m.id}"] ?: m.at
+        val (delivered, seen) = receipts[to] ?: return 0
+        return if (at <= seen) 2 else if (at <= delivered) 1 else 0
     }
 
     fun send(to: String, m: Msg) { chats[to] = (chats[to] ?: emptyList()) + m; saveChats() }

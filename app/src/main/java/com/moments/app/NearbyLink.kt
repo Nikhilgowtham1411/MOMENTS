@@ -259,6 +259,13 @@ object Link {
             store.send(to, Msg(true, text, at, photo = photo, link = link))
     }
 
+    /** Lets a person nearby know that their messages were opened. */
+    fun saw(to: String) {
+        if (Cloud.isCloud(to)) return
+        val last = store.chats[to]?.filter { !it.mine }?.maxOfOrNull { it.id } ?: return
+        send(to, msg("rcpt").put("d", last).put("s", last))
+    }
+
     fun react(to: String, msgId: Long, emoji: String) {
         if (Cloud.isCloud(to)) { store.react(to, msgId, emoji); return }
         if (send(to, msg("react").put("id", msgId).put("e", emoji))) store.react(to, msgId, emoji)
@@ -343,9 +350,11 @@ object Link {
                 val photo = if (trusted) savePicture(o.optString("ph"), "chat_${id}_$mid", 700_000) else ""
                 if (trusted && (text.isNotBlank() || photo.isNotEmpty())) {
                     store.send(id, Msg(false, text, id = mid, photo = photo, link = o.optString("k").take(300)))
-                    if (reading != id) store.notify("New message from ${person.name}", "chat:$id")
+                    send(id, msg("rcpt").put("d", mid).put("s", if (reading == id && foreground) mid else 0L))
+                    if (reading != id) store.notify("New message from ${person.name}", "chat:$id", keep = false)
                 }
             }
+            "rcpt" -> if (trusted) store.receipt(id, o.optLong("d"), o.optLong("s"))
             "friend" -> if (trusted && id !in store.friends) {
                 if (friendAsked.remove(id)) { send(id, msg("friendOk")); store.addFriend(id) }
                 else if (id !in friendWaiting) { friendWaiting.add(id); store.notify("${person.name} sent a friend request") }
