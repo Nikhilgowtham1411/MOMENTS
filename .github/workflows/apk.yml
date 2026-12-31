@@ -14,7 +14,20 @@ jobs:
         with: { distribution: temurin, java-version: '17' }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.10.2' }
+      - name: Signing key
+        env:
+          KEYSTORE: ${{ secrets.MOMENTS_KEYSTORE }}
+        run: |
+          if [ -n "$KEYSTORE" ]; then
+            echo "$KEYSTORE" | base64 -d -i > "$RUNNER_TEMP/moments.p12"
+            echo "MOMENTS_KEY_FILE=$RUNNER_TEMP/moments.p12" >> "$GITHUB_ENV"
+            echo "::notice::Signing with the private key"
+          else
+            echo "::warning::Signing with the public test key"
+          fi
       - name: Build
+        env:
+          MOMENTS_KEY_PASS: ${{ secrets.MOMENTS_KEY_PASS }}
         run: |
           set -o pipefail
           gradle :app:assembleRelease --no-daemon --stacktrace 2>&1 | tee build.log

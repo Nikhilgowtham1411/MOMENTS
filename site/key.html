@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>Moments • app signing key</title>
+<style>
+body{margin:0;background:#090b22;color:#fff;font-family:system-ui,sans-serif;line-height:1.5;padding:22px;max-width:520px;margin:auto}
+button{width:100%;border:0;border-radius:99px;padding:15px;margin:8px 0;font-weight:700;font-size:16px;background:linear-gradient(135deg,#ffc9a8,#ff6f91);color:#2a0f14}
+button:disabled{opacity:.5}
+.box{background:#171a3d;border-radius:18px;padding:14px 16px;margin:14px 0}
+code{color:#ffc9a8}a{color:#ffc9a8}#out{display:none}
+</style></head><body>
+<h2>✦ App signing key</h2>
+<p>The key is made on this phone. This page sends it nowhere. Do not share it or paste it in any chat.</p>
+<button id="make">Make my key</button>
+<div id="out">
+  <div class="box"><b>1. Save a backup first.</b> If this key is lost, the app can never be updated again.<button id="save">Download backup</button></div>
+  <div class="box"><b>2.</b> Open <a href="https://github.com/Nikhilgowtham1411/MOMENTS/settings/secrets/actions/new" target="_blank" rel="noopener">GitHub: new secret</a>.<br>Name: <code>MOMENTS_KEYSTORE</code><button data-copy="name1">Copy this name</button><button data-copy="key">Copy the secret value</button></div>
+  <div class="box"><b>3.</b> Open the same link again.<br>Name: <code>MOMENTS_KEY_PASS</code><button data-copy="name2">Copy this name</button><button data-copy="pass">Copy the secret value</button></div>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/node-forge@1.3.1/dist/forge.min.js" integrity="sha384-xE6n3RBMZWgwAhyzoIMfY7HN3oDBa/+HBwFFNyxsdY8kseup7C4Blx1yDzprEESV" crossorigin="anonymous"></script>
+<script>
+const $=id=>document.getElementById(id),have={name1:'MOMENTS_KEYSTORE',name2:'MOMENTS_KEY_PASS'};
+$('make').onclick=async()=>{const b=$('make');b.disabled=true;b.textContent='Making…';
+  try{
+    const pair=await crypto.subtle.generateKey({name:'RSASSA-PKCS1-v1_5',modulusLength:3072,publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},true,['sign','verify']);
+    const der=new Uint8Array(await crypto.subtle.exportKey('pkcs8',pair.privateKey));
+    const key=forge.pki.privateKeyFromAsn1(forge.asn1.fromDer(String.fromCharCode(...der)));
+    const cert=forge.pki.createCertificate();cert.publicKey=forge.pki.setRsaPublicKey(key.n,key.e);cert.serialNumber='01';
+    cert.validity.notBefore=new Date(Date.now()-86400000);cert.validity.notAfter=new Date(Date.UTC(2075,0,1));
+    const who=[{name:'commonName',value:'Moments'}];cert.setSubject(who);cert.setIssuer(who);cert.sign(key,forge.md.sha256.create());
+    const abc='ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
+    have.pass=Array.from(crypto.getRandomValues(new Uint32Array(28)),n=>abc[n%abc.length]).join('');
+    have.key=forge.util.encode64(forge.asn1.toDer(forge.pkcs12.toPkcs12Asn1(key,[cert],have.pass,{algorithm:'3des',friendlyName:'moments'})).getBytes());
+    b.textContent='Key made';$('out').style.display='block';
+  }catch(e){b.disabled=false;b.textContent='Could not make it. Tap to retry.'}};
+$('save').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['MOMENTS_KEYSTORE='+have.key+'\n\nMOMENTS_KEY_PASS='+have.pass+'\n'],{type:'text/plain'}));a.download='moments-signing-key.txt';a.click()};
+document.querySelectorAll('[data-copy]').forEach(b=>b.onclick=async()=>{const t=b.textContent;try{await navigator.clipboard.writeText(have[b.dataset.copy]);b.textContent='Copied'}catch(e){b.textContent='Copy did not work'}setTimeout(()=>b.textContent=t,1500)});
+</script></body></html>

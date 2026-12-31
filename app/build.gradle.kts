@@ -13,8 +13,16 @@ android {
         versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
         versionName = "0.1." + (System.getenv("GITHUB_RUN_NUMBER") ?: "1")
     }
-    // Test-only key so that new test builds install over old ones. Not for Play Store.
+    // The real key lives in GitHub's secrets. The test key is only used until those are added.
+    val ownKey = System.getenv("MOMENTS_KEY_FILE")
     signingConfigs {
+        if (ownKey != null) create("own") {
+            storeFile = file(ownKey)
+            storeType = "pkcs12"
+            storePassword = System.getenv("MOMENTS_KEY_PASS")
+            keyAlias = "moments"
+            keyPassword = System.getenv("MOMENTS_KEY_PASS")
+        }
         getByName("debug") {
             storeFile = file("test.keystore")
             storePassword = "android"
@@ -27,7 +35,7 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(if (ownKey != null) "own" else "debug")
         }
     }
     lint { checkReleaseBuilds = false }
