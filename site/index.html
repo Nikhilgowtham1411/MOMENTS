@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Moments • The right place to find your moment</title>
+<link rel="icon" id="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2232%22%20fill%3D%22%23141846%22/%3E%3Ccircle%20cx%3D%2232%22%20cy%3D%2232%22%20r%3D%2223%22%20fill%3D%22none%22%20stroke%3D%22%23ff6f91%22%20stroke-width%3D%223%22%20stroke-dasharray%3D%22108%2037%22%20transform%3D%22rotate%2810%2032%2032%29%22/%3E%3Cpath%20d%3D%22M32%2013C33.6%2025%2039%2030.400%2051%2032C39%2033.600%2033.600%2039%2032%2051C30.400%2039%2025%2033.600%2013%2032C25%2030.400%2030.400%2025%2032%2013Z%22%20fill%3D%22%23fff%22/%3E%3Cpath%20d%3D%22M63%2016L41%2012L49%2018L47%2027Z%22%20fill%3D%22%23ffc9a8%22/%3E%3C/svg%3E">
 <meta name="description" content="Moments is a free Android app to share your moments and find company for movies, events and journeys.">
 <meta name="theme-color" content="#090b22">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -176,5 +177,15 @@ document.querySelectorAll('a.btn').forEach(a=>{
   a.addEventListener('pointermove',e=>{if(e.pointerType!=='mouse')return;const r=a.getBoundingClientRect();a.style.transform=`translate(${(e.clientX-r.left-r.width/2)*.18}px,${(e.clientY-r.top-r.height/2)*.35}px)`});
   a.addEventListener('pointerleave',()=>a.style.transform='');
   a.addEventListener('click',()=>{dispatchEvent(new Event('moments:download'));navigator.vibrate&&navigator.vibrate(30)})});
+</script>
+<script>
+// The little plane circles the star in the browser tab.
+(()=>{const c=document.createElement('canvas');c.width=c.height=64;const x=c.getContext('2d'),star=new Path2D('M32 13C33.6 25 39 30.400 51 32C39 33.600 33.600 39 32 51C30.400 39 25 33.600 13 32C25 30.400 30.400 25 32 13Z'),link=document.getElementById('icon');let a=0;
+function draw(){x.clearRect(0,0,64,64);x.fillStyle='#141846';x.beginPath();x.arc(32,32,32,0,7);x.fill();
+  for(let i=0;i<14;i++){x.strokeStyle=`rgba(255,111,145,${1-i/15})`;x.lineWidth=4-i*.2;x.beginPath();x.arc(32,32,23,a-(i+1)*.24,a-i*.24);x.stroke()}
+  x.fillStyle='#fff';x.fill(star);
+  x.save();x.translate(32+23*Math.cos(a),32+23*Math.sin(a));x.rotate(a+Math.PI/2);x.fillStyle='#ffc9a8';x.beginPath();x.moveTo(12,0);x.lineTo(-9,-9);x.lineTo(-3,0);x.lineTo(-9,9);x.fill();x.restore();
+  link.type='image/png';link.href=c.toDataURL()}
+setInterval(()=>{if(!document.hidden){a+=.42;draw()}},110);draw()})();
 </script>
 <script type="module" src="scene.js" onerror="plain()"></script></body></html>
