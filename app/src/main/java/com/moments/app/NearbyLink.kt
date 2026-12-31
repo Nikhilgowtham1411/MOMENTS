@@ -71,7 +71,14 @@ object Link {
 
     fun allowed(ctx: Context) = permissions().all { ctx.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
 
-    fun visible(on: Boolean) { foreground = on; refresh() }
+    private var openedAt = 0L
+    /** Just opened: what arrives now happened earlier and must not ring again. */
+    val catchingUp get() = foreground && android.os.SystemClock.elapsedRealtime() - openedAt < 12_000
+
+    fun visible(on: Boolean) {
+        if (on && !foreground) openedAt = android.os.SystemClock.elapsedRealtime()
+        foreground = on; refresh()
+    }
 
     fun restart() { stop(); refresh() }
 

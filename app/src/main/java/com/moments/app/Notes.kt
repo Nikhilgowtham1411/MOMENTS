@@ -48,24 +48,39 @@ object Jump {
 
 /** Phone notifications for things that happen while Moments is not on screen. */
 object Notes {
+    private val kinds = mapOf("messages" to "Messages", "orbit" to "Requests and people near you", "social" to "Likes, comments and more")
+
+    /** Made as soon as the app runs, so that notifications sent while it is closed have their place. */
+    fun channels(ctx: Context) {
+        val manager = ctx.getSystemService(NotificationManager::class.java)
+        kinds.forEach { (id, label) -> manager.createNotificationChannel(NotificationChannel(id, label, NotificationManager.IMPORTANCE_HIGH)) }
+    }
+
+    /** The same names the server uses, so the app's line replaces the one the phone already drew. */
+    private fun tagOf(route: String, text: String) = when {
+        route.startsWith("chat:") -> route
+        " commented" in text -> "comment:" + text.substringBefore(" commented")
+        else -> text
+    }
+
     fun show(ctx: Context, text: String, route: String = "activity", title: String = "Moments") {
         if (Build.VERSION.SDK_INT >= 33 && ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         val manager = ctx.getSystemService(NotificationManager::class.java)
-        val (channel, label, mark) = when {
-            route.startsWith("chat") -> Triple("messages", "Messages", "💬")
-            route == "nearby" -> Triple("orbit", "Requests and people near you", "✈")
-            else -> Triple("social", "Likes, comments and more", "✦")
+        val (channel, mark) = when {
+            route.startsWith("chat") -> "messages" to "💬"
+            route == "nearby" -> "orbit" to "✈"
+            else -> "social" to "✦"
         }
-        manager.createNotificationChannel(NotificationChannel(channel, label, NotificationManager.IMPORTANCE_HIGH))
+        channels(ctx)
         // A chat keeps one line per person; other lines replace themselves when repeated.
         val id = if (route.startsWith("chat:")) route.hashCode() else text.hashCode()
         val tap = PendingIntent.getActivity(ctx, id, Jump.intent(ctx, route), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        manager.notify(id, NotificationCompat.Builder(ctx, channel).setSmallIcon(R.drawable.ic_note).setColor(0xFFFF6F91.toInt())
+        manager.notify(tagOf(route, text), 0, NotificationCompat.Builder(ctx, channel).setSmallIcon(R.drawable.ic_note).setColor(0xFFFF6F91.toInt())
             .setContentTitle("$mark $title").setContentText(text).setStyle(NotificationCompat.BigTextStyle().bigText(text))
-            .setContentIntent(tap).setAutoCancel(true).build())
+            .setContentIntent(tap).setAutoCancel(true).setOnlyAlertOnce(true).build())
     }
 
-    fun clear(ctx: Context, route: String) = ctx.getSystemService(NotificationManager::class.java).cancel(route.hashCode())
+    fun clear(ctx: Context, route: String) = ctx.getSystemService(NotificationManager::class.java).cancel(route, 0)
 
     fun schedule(ctx: Context) {
         val job = PeriodicWorkRequestBuilder<SocialWorker>(15, TimeUnit.MINUTES)

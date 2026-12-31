@@ -146,7 +146,7 @@ class Store(private val ctx: Context) {
     /** [keep] adds it to the Activity list; chat messages only ring. [quiet] only lists it. */
     fun notify(text: String, route: String = "activity", title: String = "Moments", keep: Boolean = true, quiet: Boolean = false) {
         // Likes and my own actions stay quiet while the app is open; messages, requests and people near me do not.
-        if (!quiet) Notes.show(ctx, text, route, title)
+        if (!quiet && !Link.catchingUp) Notes.show(ctx, text, route, title)
         if (!keep) return
         notes.add(0, text)
         while (notes.size > 50) notes.removeAt(notes.lastIndex)

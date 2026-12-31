@@ -89,18 +89,19 @@ object Cloud {
         }
         if (to == 0L || to == me) return
         val kind = if (path == "like" || path == "comment" || path == "follow") "feed" else "sync"
-        scope.launch { runCatching { ext("poke", JSONObject().put("to", to).put("kind", kind)) } }
+        scope.launch { runCatching { ext("poke", JSONObject().put("to", to).put("kind", kind).put("what", path)) } }
     }
 
     suspend fun pushToken(token: String) {
         if (!on) return
-        ext("token", JSONObject().put("token", token))
-        registered = "$me:$token"
+        val muted = org.json.JSONArray(store.silenced.filter { isCloud(it) }.map { num(it) })
+        ext("token", JSONObject().put("token", token).put("muted", muted))
+        registered = "$me:$token:${store.silenced.size}"
     }
 
     /** Told to the server again each time the app starts, in case it lost or moved this phone's address. */
     private var registered = ""
-    fun savePush(token: String) { if (on && registered != "$me:$token") go { pushToken(token) } }
+    fun savePush(token: String) { if (on && registered != "$me:$token:${store.silenced.size}") go { pushToken(token) } }
 
     /** Sends a real notification to my own account: says how many phones are registered and what Firebase answered. */
     suspend fun testPush(token: String): Pair<Int, Int> {

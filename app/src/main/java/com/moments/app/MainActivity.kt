@@ -39,6 +39,7 @@ class MainActivity : ComponentActivity() {
         val bars = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         enableEdgeToEdge(bars, bars)
         val store = Shared.store(applicationContext)
+        Notes.channels(applicationContext)
         Notes.schedule(applicationContext)
         getSystemService(android.app.NotificationManager::class.java).deleteNotificationChannel("pulse")
         Updates.schedule(applicationContext)

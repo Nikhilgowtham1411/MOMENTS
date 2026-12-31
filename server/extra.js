@@ -26,20 +26,45 @@ async function access(env, key) {
   pass = { token: j.access_token, until: now + 3000 };
   return pass.token;
 }
-async function push(env, to, kind) {
+// [show] is drawn by the phone itself, even when Moments is closed. It never carries the words of a message.
+async function push(env, to, kind, show) {
   if (!env.FCM_KEY) return;
   try {
     const rows = (await q(env, "SELECT token FROM pushes WHERE uid=? LIMIT 3", to).all()).results;
     if (!rows.length) return;
     const key = JSON.parse(env.FCM_KEY), auth = "Bearer " + await access(env, key);
     for (const row of rows) {
-      const r = await fetch("https://fcm.googleapis.com/v1/projects/" + key.project_id + "/messages:send", { method: "POST",
-        headers: { authorization: auth, "content-type": "application/json" },
-        body: JSON.stringify({ message: { token: row.token, data: { t: kind }, android: { priority: "HIGH", ttl: kind === "call" ? "30s" : "86400s" } } }) });
+      const send = message => fetch("https://fcm.googleapis.com/v1/projects/" + key.project_id + "/messages:send", { method: "POST",
+        headers: { authorization: auth, "content-type": "application/json" }, body: JSON.stringify({ message: { token: row.token, ...message } }) });
+      const ttl = kind === "call" ? "30s" : "86400s";
+      let r;
+      if (show) r = await send({ notification: { title: show.title, body: show.body }, data: { t: kind, go: show.go },
+        android: { priority: "HIGH", ttl, notification: { channel_id: show.channel, tag: show.tag, icon: "ic_note", color: "#FF6F91" } } });
+      // A second, silent one wakes the app, if the phone allows it, to fetch the real content.
+      const quiet = await send({ data: { t: kind }, android: { priority: "HIGH", ttl } });
+      r = r || quiet;
       if (r.status === 404) await q(env, "DELETE FROM pushes WHERE token=?", row.token).run();
       await note(env, r.status);
     }
   } catch (e) { await note(env, 0); }
+}
+
+const nameOf = async (env, id) => (await q(env, "SELECT name FROM users WHERE id=?", id).first())?.name || "Someone";
+
+// What to show for something another person did, only if it really happened.
+async function told(env, me, to, what) {
+  const sql = { like: "SELECT 1 x FROM likes WHERE owner=?2 AND uid=?1", comment: "SELECT 1 x FROM comments WHERE owner=?2 AND uid=?1",
+    follow: "SELECT 1 x FROM follows WHERE uid=?1 AND other=?2", ask: "SELECT 1 x FROM links WHERE a=min(?1,?2) AND b=max(?1,?2) AND state=0",
+    friend: "SELECT 1 x FROM links WHERE a=min(?1,?2) AND b=max(?1,?2) AND state=1" }[what];
+  if (!sql || !await q(env, sql, me, to).first()) return null;
+  const name = await nameOf(env, me);
+  if (what === "ask" || what === "friend") {
+    if (await q(env, "SELECT 1 x FROM mutes WHERE uid=? AND other=?", to, me).first()) return null;
+    const body = name + (what === "ask" ? " wants to chat with you" : " sent a friend request");
+    return { title: "✈ Moments", body, tag: what === "ask" ? body : "chat:c_" + me, channel: "orbit", go: what === "ask" ? "nearby" : "chat:c_" + me };
+  }
+  const body = name + { like: " liked your post", comment: " commented on your post", follow: " started following you" }[what];
+  return { title: "✦ Moments", body, tag: what === "comment" ? "comment:" + name : body, channel: "social", go: "activity" };
 }
 
 const api = {
@@ -57,7 +82,8 @@ const api = {
     if (!text.startsWith("e1:") || (media && !/^[0-9a-f]{32}$/.test(media))) return json({ error: "Bad message" }, 400);
     const at = Date.now();
     await q(env, "INSERT INTO messages(sender,recipient,text,link,media,at) VALUES(?,?,?,'',?,?)", me, to, text, media, at).run();
-    await push(env, to, "sync");
+    const muted = await q(env, "SELECT 1 x FROM mutes WHERE uid=? AND other=?", to, me).first();
+    await push(env, to, "sync", muted ? null : { title: "💬 " + await nameOf(env, me), body: "Sent you a message", tag: "chat:c_" + me, channel: "messages", go: "chat:c_" + me });
     return json({ at });
   },
   async signal(env, me, b) {
@@ -130,6 +156,8 @@ const api = {
     const t = str(b.token, 300);
     if (b.off) await q(env, "DELETE FROM pushes WHERE uid=?", me).run();
     else if (t) await q(env, "INSERT OR REPLACE INTO pushes(token,uid) VALUES(?,?)", t, me).run();
+    if (Array.isArray(b.muted)) await env.DB.batch([q(env, "DELETE FROM mutes WHERE uid=?", me),
+      ...b.muted.slice(0, 200).map(Number).filter(n => n > 0).map(n => q(env, "INSERT OR IGNORE INTO mutes(uid,other) VALUES(?,?)", me, n))]);
     return json({});
   },
   // For requests, likes and comments, which are saved by the other Worker.
@@ -162,7 +190,8 @@ const api = {
   async pushtest(env, me) {
     const phones = (await q(env, "SELECT count(*) n FROM pushes WHERE uid=?", me).first()).n;
     await q(env, "DELETE FROM rates WHERE k='fcm'").run();
-    await push(env, me, "test");
+    const body = "Notifications are working on this phone";
+    await push(env, me, "test", { title: "✦ Moments", body, tag: body, channel: "social", go: "activity" });
     const last = await q(env, "SELECT n FROM rates WHERE k='fcm'").first();
     return json({ phones, status: last ? last.n : -1 });
   },
@@ -170,7 +199,7 @@ const api = {
   async poke(env, me, b) {
     const to = Number(b.to) || 0;
     const blocked = await q(env, "SELECT 1 x FROM blocks WHERE (uid=?1 AND other=?2) OR (uid=?2 AND other=?1)", me, to).first();
-    if (to && to !== me && !blocked) await push(env, to, b.kind === "feed" ? "feed" : "sync");
+    if (to && to !== me && !blocked) await push(env, to, b.kind === "feed" ? "feed" : "sync", await told(env, me, to, b.what));
     return json({});
   },
   // Only the fact that the live face check passed is kept; no picture ever leaves the phone.
@@ -275,7 +304,8 @@ const api = {
     const rows = (await q(env, `SELECT DISTINCT u.id FROM users u JOIN pushes p ON p.uid=u.id WHERE u.id!=?1 AND u.visible=1 AND u.seen>?2 AND u.lat BETWEEN ?3 AND ?4 AND u.lon BETWEEN ?5 AND ?6
       AND NOT EXISTS(SELECT 1 FROM blocks k WHERE (k.uid=?1 AND k.other=u.id) OR (k.uid=u.id AND k.other=?1)) ORDER BY u.seen DESC LIMIT 8`,
       me, now - 86400000, m.lat - d, m.lat + d, m.lon - w, m.lon + w).all()).results;
-    for (const r of rows) await push(env, r.id, "near");
+    const body = await nameOf(env, me) + " is near you";
+    for (const r of rows) await push(env, r.id, "near", { title: "✈ Moments", body, tag: body, channel: "orbit", go: "nearby" });
     return json({});
   },
   // The admin dashboard: numbers, selfies waiting, reports and people.

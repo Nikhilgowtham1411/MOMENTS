@@ -10,6 +10,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 /** A wake-up from the server while Moments is closed. It carries no content; the phone fetches that itself. */
 class Push : FirebaseMessagingService() {
     override fun onMessageReceived(message: RemoteMessage) {
+        // The visible copy is drawn by the phone; while Moments is open the silent one does the work.
+        if (message.notification != null) return
+        Notes.channels(applicationContext)
         runBlocking(Dispatchers.Main) {
             Shared.store(applicationContext)
             if (!Cloud.on) return@runBlocking
