@@ -1,5 +1,8 @@
 package com.moments.app
 
+import kotlin.math.sin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -89,7 +92,10 @@ fun ChatThread(store: Store, id: String, onBack: () -> Unit, onPerson: () -> Uni
     DisposableEffect(id) { Link.reading = id; onDispose { Link.reading = null } }
     LaunchedEffect(id) { while (true) { store.purge(); delay(30_000) } }
     LaunchedEffect(msgs.size) { if (msgs.isNotEmpty()) list.animateScrollToItem(msgs.size - 1) }
-    fun send(t: String) { if (on && t.isNotBlank()) { Link.chat(id, t.trim()); text = "" } }
+    var shots by remember { mutableStateOf(0) }
+    fun send(t: String) { if (on && t.isNotBlank()) { Link.chat(id, t.trim()); text = ""; shots++ } }
+    // Messages already here when the chat opened do not fly in again.
+    val seen = remember(id) { msgs.mapTo(HashSet()) { it.id } }
 
     Column(Modifier.fillMaxSize()) {
     val here = androidx.compose.ui.platform.LocalContext.current
@@ -126,7 +132,8 @@ fun ChatThread(store: Store, id: String, onBack: () -> Unit, onPerson: () -> Uni
         LazyColumn(Modifier.weight(1f).padding(horizontal = 12.dp), list, contentPadding = PaddingValues(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (msgs.isEmpty()) item { Text("Say something nice. Don't share your address, OTP or ticket QR.", Modifier.fillMaxWidth().padding(24.dp), color = Dim, fontSize = 13.sp) }
             items(msgs) { m ->
-                Column(Modifier.fillMaxWidth(), horizontalAlignment = if (m.mine) Alignment.End else Alignment.Start) {
+                val fresh = remember(m.id) { seen.add(m.id) }
+                Column(Modifier.fillMaxWidth().then(if (fresh) flyIn(m.mine) else Modifier), horizontalAlignment = if (m.mine) Alignment.End else Alignment.Start) {
                     val shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = if (m.mine) 20.dp else 4.dp, bottomEnd = if (m.mine) 4.dp else 20.dp)
                     Column(Modifier.widthIn(max = 290.dp).clip(shape)
                         .background(if (m.mine) Brush.linearGradient(listOf(Color(0xFFFFC9A8), Color(0xFFFF7E91))) else SolidColor(Color(0x2EFFFFFF)))
@@ -143,7 +150,9 @@ fun ChatThread(store: Store, id: String, onBack: () -> Unit, onPerson: () -> Uni
                             Text(e, Modifier.clickable { Link.react(id, m.id, e); reacting = null }.padding(8.dp), fontSize = 22.sp)
                         }
                     }
-                    Text(clock(m.at), Modifier.padding(horizontal = 6.dp, vertical = 2.dp), color = Dim, fontSize = 10.sp)
+                    if (m.mine && m.id in Cloud.sending) Flying()
+                    else if (m.mine && "${m.id}" in store.unsent) Text("Not sent • tap to retry", Modifier.clickable { Cloud.message(id, m.text, m.photo, m.link, m) }.padding(6.dp), color = Rose, fontSize = 11.sp)
+                    else Text(clock(m.at) + if (m.mine) "  ✓" else "", Modifier.padding(horizontal = 6.dp, vertical = 2.dp), color = Dim, fontSize = 10.sp)
                 }
             }
         }
@@ -159,9 +168,45 @@ fun ChatThread(store: Store, id: String, onBack: () -> Unit, onPerson: () -> Uni
                     focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))
             Box(Modifier.padding(start = 8.dp).size(52.dp).clip(CircleShape)
                 .background(Brush.linearGradient(listOf(Color(0xFFFFC9A8), Color(0xFFFF6F91)))).clickable(enabled = on) { send(text) },
-                contentAlignment = Alignment.Center) { Icon(Icons.AutoMirrored.Filled.Send, "Send", tint = Ink) }
+                contentAlignment = Alignment.Center) { key(shots) { Icon(Icons.AutoMirrored.Filled.Send, "Send", if (shots > 0) takeOff() else Modifier, tint = Ink) } }
         }
     }
+}
+
+/** A new bubble springs up from its own corner. */
+@Composable
+private fun flyIn(mine: Boolean): Modifier {
+    val time = rememberClock()
+    return Modifier.graphicsLayer {
+        val q = (time.value / 420f).coerceIn(0f, 1f)
+        val back = q - 1f
+        val o = 1f + 2.7f * back * back * back + 1.7f * back * back
+        transformOrigin = TransformOrigin(if (mine) 1f else 0f, 1f)
+        scaleX = 0.3f + 0.7f * o; scaleY = scaleX
+        translationY = (1f - o) * 70.dp.toPx()
+        rotationZ = (1f - o) * if (mine) 9f else -9f
+        alpha = (q * 3f).coerceAtMost(1f)
+    }
+}
+
+/** The send arrow shoots out of its button and slides back in from below. */
+@Composable
+private fun takeOff(): Modifier {
+    val time = rememberClock()
+    return Modifier.graphicsLayer {
+        val t = time.value
+        if (t < 260) { val q = t / 260f; translationX = q * q * 46.dp.toPx(); translationY = -q * q * 46.dp.toPx() }
+        else if (t < 520) { val q = 1f - (t - 260) / 260f; translationX = -q * 40.dp.toPx(); translationY = q * 40.dp.toPx() }
+    }
+}
+
+/** A little paper plane bobbing while a message is on its way. */
+@Composable
+private fun Flying() {
+    val time = rememberClock()
+    Text("✈ sending", Modifier.padding(horizontal = 6.dp, vertical = 2.dp).graphicsLayer {
+        translationX = sin(time.value / 140f) * 5.dp.toPx(); translationY = sin(time.value / 90f) * 2.dp.toPx()
+    }, color = Pop, fontSize = 10.sp)
 }
 
 /** A post a friend passed on, set apart from ordinary words. */

@@ -478,6 +478,13 @@ class Store(private val ctx: Context) {
         p.edit().putString("posts", a.toString()).apply()
     }
 
+    /** My messages that have not reached the server, kept so that a closed app does not hide the failure. */
+    var unsent by mutableStateOf(p.getStringSet("unsent_msgs", emptySet())!!.toSet()); private set
+    fun markUnsent(id: Long, waiting: Boolean) {
+        unsent = if (waiting) unsent + "$id" else unsent - "$id"
+        p.edit().putStringSet("unsent_msgs", unsent).apply()
+    }
+
     fun send(to: String, m: Msg) { chats[to] = (chats[to] ?: emptyList()) + m; saveChats() }
     fun openChat(to: String) { if (to !in chats) { chats[to] = emptyList(); saveChats() } }
     private fun saveChats() {

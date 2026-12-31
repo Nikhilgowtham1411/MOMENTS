@@ -1,5 +1,6 @@
 package com.moments.app
 
+import androidx.compose.runtime.mutableStateListOf
 import android.content.Context
 import android.graphics.Bitmap
 import android.webkit.WebStorage
@@ -55,7 +56,6 @@ object Cloud {
 
     private fun http(path: String, body: ByteArray?, type: String, base: String = BASE): ByteArray {
         val c = URL(base + path).openConnection() as HttpURLConnection
-        try {
             c.connectTimeout = 12_000; c.readTimeout = 20_000
             if (token.isNotEmpty()) c.setRequestProperty("authorization", "Bearer $token")
             if (body != null) {
@@ -70,7 +70,7 @@ object Cloud {
                 throw CloudError(runCatching { JSONObject(text).getString("error") }.getOrDefault("Server error $code"), code)
             }
             return c.inputStream.use { it.readBytes() }
-        } finally { c.disconnect() }
+
     }
 
     private suspend fun call(path: String, body: JSONObject = JSONObject()): JSONObject = withContext(Dispatchers.IO) {
@@ -350,20 +350,40 @@ object Cloud {
     }
 
     /** Messages are locked on this phone with a key only the two people can work out. */
-    fun message(to: String, text: String, picture: String, link: String) = go {
-        val n = num(to)
-        val key = peerKey(n, again = true)
-        if (key.isEmpty()) throw CloudError("They need to update Moments and open it once before you can message them.")
-        var file = ""
-        if (picture.isNotEmpty()) {
-            val small = withContext(Dispatchers.IO) { shrink(picture, 900) }
-            if (small != null) file = blob(Crypto.seal(app, me, key, small))
+    /** Messages still on their way. */
+    val sending = mutableStateListOf<Long>()
+    private val inOrder = Mutex()
+    private val keyAge = HashMap<Long, Long>()
+
+    /** The bubble appears at once; locking and sending happen behind it. [old] is a message being retried. */
+    fun message(to: String, text: String, picture: String, link: String, old: Msg? = null) {
+        val m = old ?: Msg(true, text, System.currentTimeMillis(), photo = picture, link = link).also { store.send(to, it) }
+        if (m.id in sending) return
+        sending.add(m.id); store.markUnsent(m.id, true)
+        scope.launch {
+            try {
+                inOrder.withLock {
+                    if (!on) throw CloudError("You are offline")
+                    val n = num(to)
+                    // Their key is asked for again only now and then, so most messages need one trip.
+                    val again = System.currentTimeMillis() - (keyAge[n] ?: 0L) > 300_000
+                    val key = peerKey(n, again)
+                    if (key.isEmpty()) throw CloudError("They need to update Moments and open it once before you can message them.")
+                    if (again) keyAge[n] = System.currentTimeMillis()
+                    var file = ""
+                    if (m.photo.isNotEmpty()) {
+                        val small = withContext(Dispatchers.IO) { shrink(m.photo, 900) }
+                        if (small != null) file = blob(Crypto.seal(app, me, key, small))
+                    }
+                    val inside = JSONObject().put("t", m.text).put("l", m.link).toString().toByteArray()
+                    ext("message", JSONObject().put("to", n).put("text", "e1:" + Crypto.text(Crypto.seal(app, me, key, inside))).put("media", file))
+                }
+                store.markUnsent(m.id, false)
+                problem = ""
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                problem = e.message ?: "Something went wrong"
+            } finally { sending.remove(m.id) }
         }
-        val at = System.currentTimeMillis()
-        val inside = JSONObject().put("t", text).put("l", link).toString().toByteArray()
-        ext("message", JSONObject().put("to", n).put("text", "e1:" + Crypto.text(Crypto.seal(app, me, key, inside))).put("media", file))
-        store.send(to, Msg(true, text, at, photo = picture, link = link))
-        problem = ""
     }
 
     /** Opens a locked message; the sender may have a new key since the last one. */
@@ -684,7 +704,7 @@ object Cloud {
                 catch (e: Exception) { problem = e.message ?: "Something went wrong" }
                 tick++
             }
-            delay(if (Link.reading?.let(::isCloud) == true) 3_000 else 6_000)
+            delay(if (Link.reading?.let(::isCloud) == true) 2_000 else 6_000)
         }
     }
 }
