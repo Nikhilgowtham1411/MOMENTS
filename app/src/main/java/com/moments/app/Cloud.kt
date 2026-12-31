@@ -30,7 +30,7 @@ object Cloud {
     private lateinit var store: Store
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val syncing = Mutex()
-    private val sending = Mutex()
+    private val flushing = Mutex()
     private val prefs by lazy { app.getSharedPreferences("cloud", Context.MODE_PRIVATE) }
 
     var on by mutableStateOf(false); private set
@@ -281,7 +281,7 @@ object Cloud {
     }
 
     /** Sends posts that have not reached the server yet. */
-    private suspend fun flush() = sending.withLock {
+    private suspend fun flush() = flushing.withLock {
         for (key in waiting().toList()) {
             val p = store.posts.firstOrNull { it.mine && "${it.id}" == key }
             if (p != null) {
