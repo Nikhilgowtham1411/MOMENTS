@@ -56,7 +56,6 @@ fun ActivityScreen(store: Store, onBack: () -> Unit, onPerson: (String) -> Unit)
                     Text("Signed in as @${Cloud.username()}", color = Dim)
                     Tag("")
                     LaunchedEffect(Unit) { runCatching { Cloud.checkReal() } }
-                    if (Cloud.myState == 3) BigButton("Verify again") { Cloud.verifyAgain() }
                     if (Cloud.admin) ReviewQueue()
                 }
                 BigButton("Log out", color = Panel, content = Rose) { Cloud.logout(); store.logout(); Link.refresh() }

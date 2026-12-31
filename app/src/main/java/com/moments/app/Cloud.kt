@@ -449,9 +449,10 @@ object Cloud {
         ext("forgot", JSONObject().put("username", u).put("code", code).put("pass", if (pass.isEmpty()) "" else stretch(u, pass)))
     }
 
-    /** The account that passed the live face check on this phone. */
-    private var realId by mutableStateOf(0L)
-    val real get() = realId == me && me != 0L || prefs.getLong("real", -1) == me
+    /** My own check: 1 verified, 2 selfie with the admin, 3 failed, 0 not done. Checking is optional. */
+    private var checkFor by mutableStateOf(0L)
+    private var checkState by mutableStateOf(0)
+    val verifyState get() = if (checkFor == me && me != 0L) checkState else prefs.getInt("vstate_$me", -1)
     var woman by mutableStateOf(false); private set
     var admin by mutableStateOf(false); private set
     var myState by mutableStateOf(0); private set
@@ -460,8 +461,10 @@ object Cloud {
         val r = ext("verified", body)
         woman = r.optBoolean("woman"); admin = r.optBoolean("admin"); myState = r.optInt("state")
         badges.remove(me)
-        // A woman's account also needs a selfie waiting for, or past, review.
-        if (r.optBoolean("ok") && !(woman && myState == 0)) { prefs.edit().putLong("real", me).apply(); realId = me }
+        // A man is verified by the live check itself; a woman's account once the admin has seen the selfie.
+        checkState = if (myState == 0 && !woman && r.optBoolean("ok")) 1 else myState
+        checkFor = me
+        prefs.edit().putInt("vstate_$me", checkState).apply()
     }
 
     /** Set when the server can send codes and this account has not confirmed an email yet. */
@@ -483,7 +486,15 @@ object Cloud {
 
     suspend fun checkReal() = saveReal(JSONObject())
     suspend fun markReal(selfie: String) = saveReal(JSONObject().put("pass", true).put("selfie", selfie))
-    fun verifyAgain() { prefs.edit().remove("real").apply(); realId = 0 }
+    suspend fun markFail() = saveReal(JSONObject().put("fail", true))
+
+    /** Changes my @username. The password is needed because it is sealed together with the name. */
+    suspend fun rename(user: String, pass: String) {
+        val u = user.trim().lowercase()
+        ext("rename", JSONObject().put("username", u).put("pass", stretch(username(), pass)).put("next", stretch(u, pass)))
+        prefs.edit().putString("user", u).apply()
+        badges.remove(me)
+    }
 
     data class Mark(val username: String, val woman: Boolean, val state: Int)
     val badges = mutableStateMapOf<Long, Mark>()

@@ -9,6 +9,11 @@
 @font-face{font-family:'Playfair Display';font-weight:600;font-display:swap;src:url(fonts/playfair-display-600.woff2) format('woff2')}
 @font-face{font-family:'Caveat';font-weight:500;font-display:swap;src:url(fonts/caveat-500.woff2) format('woff2')}
 @font-face{font-family:'Caveat';font-weight:700;font-display:swap;src:url(fonts/caveat-700.woff2) format('woff2')}
+@font-face{font-family:'Space Grotesk';font-weight:500;font-display:swap;src:url(fonts/space-grotesk-500.woff2) format('woff2')}
+@font-face{font-family:'Bebas Neue';font-weight:400;font-display:swap;src:url(fonts/bebas-neue-400.woff2) format('woff2')}
+@font-face{font-family:'Dancing Script';font-weight:600;font-display:swap;src:url(fonts/dancing-script-600.woff2) format('woff2')}
+@font-face{font-family:'Pacifico';font-weight:400;font-display:swap;src:url(fonts/pacifico-400.woff2) format('woff2')}
+@font-face{font-family:'Space Mono';font-weight:400;font-display:swap;src:url(fonts/space-mono-400.woff2) format('woff2')}
 :root{--coral:#ff8a6b;--peach:#ffd9c7;--glass:rgba(255,255,255,.1);--glass-b:rgba(255,255,255,.22);--inv:1;--sat:env(safe-area-inset-top,0px);--sab:env(safe-area-inset-bottom,0px);--pbg:#1a0b22}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;background:#080210;color:#fff;font-family:Inter,system-ui,sans-serif;overflow:hidden}
@@ -142,6 +147,16 @@ select option{color:#000}textarea{resize:vertical;min-height:62px}
 @media (min-width:481px){#app{border-left:1px solid rgba(255,255,255,.1);border-right:1px solid rgba(255,255,255,.1)}}
 .fixedbox{display:none}#secBody{padding-bottom:18px}
 .mode-view *{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+#easy{position:absolute;left:0;right:0;bottom:0;max-height:74%;overflow-y:auto;z-index:90;padding:6px 16px calc(16px + var(--sab));border-radius:26px 26px 0 0;background:rgba(22,9,30,.97);border-top:1px solid var(--glass-b);box-shadow:0 -20px 60px rgba(0,0,0,.6);display:none;animation:rise .28s ease-out}
+#easy.on{display:block}@keyframes rise{from{transform:translateY(60px);opacity:0}}
+#easy .eh{display:flex;justify-content:space-between;align-items:center;position:sticky;top:-6px;background:rgba(22,9,30,.98);padding:12px 0;z-index:2;font-size:18px;font-weight:600}
+#easy input[type=text]{font-size:18px;padding:12px}
+#easy .fonts{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#easy .fonts button{padding:12px 6px;border-radius:14px;border:2px solid transparent;background:rgba(255,255,255,.08);color:#fff;font-size:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#easy .fonts button.on,#easy .themes button.on{border-color:#fff}
+#easy .themes{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+#easy .themes button{height:56px;border-radius:14px;border:2px solid transparent;color:#fff;font:600 11px Inter;text-shadow:0 1px 4px #000}
+#easy .idrow{display:flex;gap:10px;align-items:center}#easy .idrow b{flex:1;font-size:16px}
 </style></head><body>
 <div id="app" class="mode-edit">
  <header id="topbar"></header>
@@ -154,6 +169,7 @@ select option{color:#000}textarea{resize:vertical;min-height:62px}
  <div id="floatbar"></div>
  <div id="sheet"></div>
  <footer id="bottom"></footer>
+ <div id="easy"></div>
  <div id="toast"></div>
  <div id="modal"><div class="mbox"><p id="mmsg"></p><div class="bs" id="mbs"></div></div></div>
  <input type="file" id="file" accept="image/*" hidden><input type="file" id="afile" accept="audio/*" hidden>
@@ -463,9 +479,9 @@ function addSection(name){const k={Hello:'text',About:'text',Stats:'stats',Photo
 function renderHeader(){const t=$('#topbar');
  if(mode==='edit')t.innerHTML=`<button class="ibtn" data-top="back" aria-label="Back">${ic('back',22)}</button><div class="title"><b>Edit Profile</b><span>Customize your space</span></div><button class="pillbtn" data-top="preview">${ic('eye',18)} Preview</button><button class="pillbtn primary" data-top="save">${ic('check',18)} Done<i class="dot"></i></button>`;
  else if(mode==='preview')t.innerHTML=`<div class="banner">${ic('eye',18)} Preview — exactly what visitors see</div><button class="pillbtn primary" data-top="edit">${ic('edit',16)} Back to editing</button>`;
- else t.innerHTML=`<div class="title"><b>${WHO?esc(WHO):'My Card'}</b><span>Moments ID</span></div>${WHO?'':`<button class="ibtn" data-top="create" aria-label="New post" style="font-size:24px">+</button><button class="ibtn" data-top="bell" aria-label="Notifications">🔔</button><button class="pillbtn primary" data-top="edit">${ic('edit',16)} Customize</button>`}`}
+ else t.innerHTML=`<div class="title"><b>${WHO?esc(WHO):'My Card'}</b><span>Moments ID</span></div>${WHO?'':`<button class="ibtn" data-top="create" aria-label="New post" style="font-size:24px">+</button><button class="ibtn" data-top="bell" aria-label="Notifications">🔔</button><button class="pillbtn primary" data-top="style">${ic('edit',16)} Customize</button>`}`}
 $('#topbar').addEventListener('click',async e=>{const b=e.target.closest('[data-top]');if(!b)return;const k=b.dataset.top;
- if(k==='save'){save();setMode('view')}else if(k==='bell'){NATIVE&&NATIVE.activity()}else if(k==='create'){NATIVE&&NATIVE.create&&NATIVE.create()}else if(k==='preview')setMode('preview');else if(k==='edit')setMode('edit');
+ if(k==='style'){openEasy();return}if(k==='save'){save();setMode('view')}else if(k==='bell'){NATIVE&&NATIVE.activity()}else if(k==='create'){NATIVE&&NATIVE.create&&NATIVE.create()}else if(k==='preview')setMode('preview');else if(k==='edit')setMode('edit');
  else if(k==='back'){if(snapshot()!==savedSnap){const r=await ask('You have unsaved changes.',[{t:'Keep editing',v:'k'},{t:'Discard',v:'d'},{t:'Save',v:'s',pri:1}]);if(r==='k')return;if(r==='s')save();else{const o=loadSaved();state=o?{canvas:o.canvas,elements:o.elements,sections:o.sections}:defaultState();hist=[snapshot()];hi=0;layout();applyCanvas();renderAll();renderSections()}}setMode('view')}});
 function renderBottom(){const b=$('#bottom');
  if(mode==='edit'){const T=[['text','type','Text'],['photo','image','Photo'],['widget','layers','Widget'],['color','palette','Color'],['layout','layout','Layout']];b.innerHTML=`<div id="toolbar">${T.map(([k,i,l])=>`<button data-panel="${k}" class="${panel===k?'on':''}">${ic(i,24)}${l}</button>`).join('')}</div>`}
@@ -571,6 +587,29 @@ sheet.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(!b)
  case 'secphoto':pickImage(u=>{state.sections[+v].images.push(u);renderSections();commit();renderSheet()},800);break;
  case 'secphotorm':{const [i,j]=v.split(':').map(Number);state.sections[i].images.splice(j,1);renderSections();commit();renderSheet();break}
  }});
+/* ---------- easy customise: name, its font, photo, colours, ID ---------- */
+const easy=$('#easy');
+const nameEl=()=>state.elements.find(e=>e.type==='text'&&e.style.size>=30);
+const photoEl=()=>state.elements.find(e=>e.type==='image'&&e.content.frame==='circle');
+function closeEasy(){if(!easy.classList.contains('on'))return;easy.classList.remove('on');if(NATIVE&&NATIVE.editing)NATIVE.editing(false)}
+function openEasy(){renderEasy();easy.classList.add('on');if(NATIVE&&NATIVE.editing)NATIVE.editing(true)}
+function renderEasy(){const n=nameEl(),p=photoEl(),b=state.canvas.bg,id=NATIVE&&NATIVE.username?NATIVE.username():'',keep=easy.scrollTop;
+ let h=`<div class="eh"><span>My style</span><button class="pillbtn primary" data-easy="done">${ic('check',16)} Done</button></div>`;
+ if(p)h+=`<button class="btn full" data-easy="photo">${ic('camera',18)} Change photo</button>`;
+ if(n)h+=`<div class="h">Name</div><input type="text" id="ename" maxlength="24" value="${esc(n.content.text)}"><div class="h">Name style</div><div class="fonts">${FONTS.map(f=>`<button data-easy="font" data-v="${f}" style="font-family:'${f}'" class="${n.style.font===f?'on':''}">${esc(n.content.text)||'Name'}</button>`).join('')}</div>`;
+ h+=`<div class="h">Card colour</div><div class="themes">${PRESETS.map((t,i)=>`<button data-easy="theme" data-v="${i}" class="${b.c1===t.c1&&b.c2===t.c2?'on':''}" style="background:linear-gradient(160deg,${t.c1},${t.c2} 55%,${t.c3})">${t.n}</button>`).join('')}</div>`;
+ if(id)h+=`<div class="h">My ID</div><div class="idrow"><b>@${esc(id)}</b><button class="btn" data-easy="id">Change ID</button></div>`;
+ h+=`<div class="h">More</div><button class="btn full" data-easy="advanced">${ic('layers',16)} Advanced editor</button>`;
+ easy.innerHTML=h;easy.scrollTop=keep}
+easy.addEventListener('input',e=>{if(e.target.id!=='ename')return;const n=nameEl();n.content.text=e.target.value;updateContent(n);easy.querySelectorAll('.fonts button').forEach(x=>x.textContent=e.target.value||'Name')});
+easy.addEventListener('change',e=>{if(e.target.id==='ename')commit()});
+easy.addEventListener('click',e=>{const t=e.target.closest('[data-easy]');if(!t)return;const a=t.dataset.easy,v=t.dataset.v;
+ if(a==='done'){commit();closeEasy()}
+ else if(a==='advanced'){closeEasy();setMode('edit')}
+ else if(a==='id')NATIVE.changeId();
+ else if(a==='photo')pickImage(u=>{const p=photoEl();p.content.src=u;updateContent(p);commit();renderEasy()},1000);
+ else if(a==='font'){const n=nameEl();n.style.font=v;updateContent(n);applyStyle(n);updateGeom(n);commit();renderEasy()}
+ else if(a==='theme'){const p=PRESETS[+v];Object.assign(state.canvas.bg,{count:3,c1:p.c1,c2:p.c2,c3:p.c3,image:''});applyCanvas();commit();renderEasy()}});
 /* ---------- boot ---------- */
 function theirDesign(){try{const o=JSON.parse(window.MomentsPeer.design());return o&&o.elements&&o.canvas?o:null}catch(e){return null}}
 function init(){const o=WHO?theirDesign():loadSaved();state=o?{canvas:o.canvas,elements:o.elements,sections:o.sections||defaultState().sections}:defaultState();
@@ -582,7 +621,7 @@ function init(){const o=WHO?theirDesign():loadSaved();state=o?{canvas:o.canvas,e
  if(document.fonts&&document.fonts.ready)document.fonts.ready.then(()=>{renderAll()});
  }
 init();
-window.__moments={setSong,back(){if(mode==='view')return false;if(panel){openPanel(null)}else{save();setMode('view')}return true},get state(){return state},addEl,select,setMode,undo,redo,save,snapshot};
+window.__moments={setSong,setId(){renderEasy()},back(){if(easy.classList.contains('on')){commit();closeEasy();return true}if(mode==='view')return false;if(panel){openPanel(null)}else{save();setMode('view')}return true},get state(){return state},addEl,select,setMode,undo,redo,save,snapshot};
 })();
 
 </script></body></html>

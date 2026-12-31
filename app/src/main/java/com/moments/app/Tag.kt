@@ -42,7 +42,8 @@ fun Tag(id: String) {
 
 /** Green shines, amber breathes, red shakes its head. */
 @Composable
-private fun Badge(state: Int) {
+private fun Badge(checked: Int) {
+    val state = if (checked == 0) 2 else checked
     val (icon, label) = when (state) {
         1 -> "✓" to "Verified"
         2 -> "⏳" to "Verification pending"

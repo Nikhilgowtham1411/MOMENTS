@@ -22,6 +22,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -207,13 +208,14 @@ private fun small(full: Bitmap, turn: Int): String {
 
 /** Stands between a new account and the rest of the app. */
 @Composable
-fun VerifyScreen(store: Store) {
+fun VerifyScreen(store: Store, done: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var checking by remember { mutableStateOf(true) }
     var started by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf("") }
     var tries by remember { mutableStateOf(0) }
+    var fails by remember { mutableStateOf(0) }
     val check = remember { Liveness() }
     var allowed by remember { mutableStateOf(ctx.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed = it; started = it }
@@ -222,9 +224,11 @@ fun VerifyScreen(store: Store) {
     LaunchedEffect(Unit) { runCatching { Cloud.checkReal() }; check.wantSelfie = Cloud.woman; checking = false }
     suspend fun save() {
         saving = "Saving…"
-        runCatching { Cloud.markReal(check.selfie) }.onFailure { saving = "Could not save. Check your internet and tap to retry." }
+        runCatching { Cloud.markReal(check.selfie) }.onSuccess { done() }.onFailure { saving = "Could not save. Check your internet and tap to retry." }
     }
     LaunchedEffect(check.passed) { if (check.passed) { delay(900); save() } }
+    // Twice in a row means this is not a live face: the account shows as not verified.
+    LaunchedEffect(check.failed) { if (check.failed.isNotEmpty() && !check.failed.startsWith("The front camera") && ++fails >= 2) runCatching { Cloud.markFail() } }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Spacer(Modifier.height(16.dp))
@@ -255,6 +259,24 @@ fun VerifyScreen(store: Store) {
                 if (allowed) started = true else ask.launch(Manifest.permission.CAMERA)
             }
         }
-        TextButton({ Cloud.logout(); store.logout(); Link.refresh() }) { Text("Log out", color = Dim) }
+        TextButton(done) { Text("Do it later", color = Dim) }
+    }
+}
+
+/** Sits above my own ID card until the account is verified, then goes away. */
+@Composable
+fun VerifyStrip(verify: () -> Unit) {
+    if (!Cloud.on) return
+    LaunchedEffect(Unit) { runCatching { Cloud.checkReal() } }
+    val state = Cloud.verifyState
+    if (state == 1 || state < 0) return
+    val failed = state == 3
+    val tint = if (failed) Color(0xFFFF4D5E) else Color(0xFFFFC34D)
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).clip(RoundedCornerShape(18.dp)).background(tint.copy(alpha = 0.16f)).padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Box(Modifier.size(10.dp).background(tint, CircleShape))
+        Text(if (failed) "Not verified" else "Pending verification", Modifier.weight(1f), color = tint, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+        if (state == 2) Text("Admin is checking", color = Dim, fontSize = 12.sp)
+        else TextButton(verify) { Text("Verify now", color = Color.White, fontWeight = FontWeight.Bold) }
     }
 }

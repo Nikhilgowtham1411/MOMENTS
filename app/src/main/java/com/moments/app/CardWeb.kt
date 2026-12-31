@@ -8,7 +8,13 @@ import android.webkit.*
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.*
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
@@ -36,6 +42,7 @@ fun CardWeb(store: Store, who: Person?, onCreate: () -> Unit = {}, design: Strin
     var web by remember { mutableStateOf<WebView?>(null) }
     var files by remember { mutableStateOf<ValueCallback<Array<Uri>>?>(null) }
     var editing by remember { mutableStateOf(false) }
+    var changingId by remember { mutableStateOf(false) }
     val chooser = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         files?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(if (r.resultCode == Activity.RESULT_OK) Activity.RESULT_OK else r.resultCode, r.data))
         files = null
@@ -110,6 +117,8 @@ fun CardWeb(store: Store, who: Person?, onCreate: () -> Unit = {}, design: Strin
                 }
                 @JavascriptInterface fun design(json: String) { runCatching { java.io.File(ctx.filesDir, "design.json").writeText(json) } }
                 @JavascriptInterface fun pickSong() { post { picking = true } }
+                @JavascriptInterface fun username(): String = Cloud.username()
+                @JavascriptInterface fun changeId() { post { changingId = true } }
                 @JavascriptInterface fun activity() { post { onActivity() } }
                 @JavascriptInterface fun create() { post { onCreate() } }
                 @JavascriptInterface fun editing(on: Boolean) { post { editing = on } }
@@ -118,11 +127,40 @@ fun CardWeb(store: Store, who: Person?, onCreate: () -> Unit = {}, design: Strin
             web = this
         }
     })
+    if (changingId) ChangeId({ changingId = false }) { web?.evaluateJavascript("window.__moments.setId(${JSONObject.quote(Cloud.username())})", null) }
     if (picking) SongSearch({ t ->
         picking = false
         web?.evaluateJavascript("window.__moments.setSong(${JSONObject.quote(t.title)},${JSONObject.quote(t.url)},false)", null)
         CoroutineScope(Dispatchers.Main).launch { runCatching { Cloud.setCardSong(t.url, t.title) } }
     }) { picking = false }
+}
+
+@Composable
+private fun ChangeId(close: () -> Unit, changed: () -> Unit) {
+    var id by remember { mutableStateOf(Cloud.username()) }
+    var pass by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    AlertDialog(onDismissRequest = close, containerColor = Sheet, title = { Text("Change my ID") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(id, { id = it.lowercase().filter { c -> c.isLetterOrDigit() || c == '_' || c == '.' }.take(20) }, label = { Text("New ID") }, prefix = { Text("@") }, singleLine = true)
+                OutlinedTextField(pass, { pass = it }, label = { Text("Your password") }, visualTransformation = PasswordVisualTransformation(), singleLine = true)
+                Text("Next time, log in with the new ID.", color = Dim, fontSize = 12.sp)
+                if (error.isNotEmpty()) Text(error, color = Rose, fontSize = 13.sp)
+            }
+        },
+        confirmButton = {
+            TextButton({
+                busy = true
+                scope.launch {
+                    runCatching { Cloud.rename(id, pass) }.onSuccess { changed(); close() }.onFailure { error = it.message ?: "Could not change it" }
+                    busy = false
+                }
+            }, enabled = !busy && id.length >= 3 && pass.isNotEmpty()) { Text("Change", color = Pop) }
+        },
+        dismissButton = { TextButton(close) { Text("Cancel", color = Dim) } })
 }
 
 /** Someone else's card, drawn from the design they saved, so that it looks the way they made it. */

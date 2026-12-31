@@ -141,7 +141,10 @@ const api = {
   // Only the fact that the live face check passed is kept; no picture ever leaves the phone.
   async verified(env, me, b) {
     const woman = ((await q(env, "SELECT gender FROM users WHERE id=?", me).first()) || {}).gender === "Woman";
+    // Cheating at the check shows as "Not verified" until a real one passes.
+    if (b.fail === true) await q(env, "INSERT INTO reviews(uid,state,photo,at) VALUES(?1,3,'',?2) ON CONFLICT(uid) DO UPDATE SET state=3,at=?2 WHERE state NOT IN (1,2)", me, Date.now()).run();
     if (b.pass === true) {
+      if (!woman) await q(env, "DELETE FROM reviews WHERE uid=? AND state=3", me).run();
       const selfie = str(b.selfie, 38000);
       if (!woman) await q(env, "INSERT OR IGNORE INTO verified(uid,at) VALUES(?,?)", me, Date.now()).run();
       else if (/^[A-Za-z0-9+/=]{1000,}$/.test(selfie)) {
@@ -153,6 +156,19 @@ const api = {
     const r = await q(env, "SELECT state FROM reviews WHERE uid=?", me).first();
     const admin = !!await q(env, "SELECT 1 x FROM admins WHERE uid=?", me).first();
     return json({ ok, woman, state: r ? r.state : 0, admin });
+  },
+  // A new @username. The password is tied to the name, so it is sealed again.
+  async rename(env, me, b) {
+    const no = (error, s = 400) => json({ error }, s);
+    const sha = async s => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s))), x => x.toString(16).padStart(2, "0")).join("");
+    if (!await tries(env, "rename:" + me, 8, 3600000)) return no("Too many tries. Please wait and try again.");
+    const username = str(b.username, 20).trim().toLowerCase(), pass = str(b.pass, 64), next = str(b.next, 64);
+    if (!/^[a-z0-9_.]{3,20}$/.test(username)) return no("ID: 3-20 letters, numbers, _ or .");
+    const u = await q(env, "SELECT salt,pass FROM users WHERE id=?", me).first();
+    if (!u || !/^[0-9a-f]{64}$/.test(next) || await sha(u.salt + pass) !== u.pass) return no("Wrong password");
+    if (await q(env, "SELECT 1 x FROM users WHERE username=? AND id!=?", username, me).first()) return no("That ID is taken", 409);
+    await q(env, "UPDATE users SET username=?, pass=? WHERE id=?", username, await sha(u.salt + next), me).run();
+    return json({ username });
   },
   // Badge and username: 1 verified, 2 waiting for review, 3 failed, 0 not checked.
   async badges(env, me, b) {

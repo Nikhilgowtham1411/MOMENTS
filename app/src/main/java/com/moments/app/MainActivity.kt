@@ -82,12 +82,11 @@ private fun App(store: Store) {
         Triple("moments", "Outings", Glyphs.Adda), Triple("me", "My ID", Glyphs.Id))
 
     LaunchedEffect(Cloud.on, store.loggedIn) { if (Cloud.on && store.loggedIn) runCatching { Cloud.mail() }.onFailure { Cloud.skipMail() } }
-    val phase = when { splash -> 0; !store.loggedIn || Cloud.entering -> 1; Cloud.on && Cloud.mailNeeded -> 4; Cloud.on && !Cloud.mailKnown -> 5; Cloud.on && !Cloud.real -> 3; else -> 2 }
+    val phase = when { splash -> 0; !store.loggedIn || Cloud.entering -> 1; Cloud.on && Cloud.mailNeeded -> 4; Cloud.on && !Cloud.mailKnown -> 5; else -> 2 }
     AnimatedContent(phase, transitionSpec = { (fadeIn(tween(450)) + slideInVertically(tween(450)) { it / 8 }) togetherWith fadeOut(tween(250)) }, label = "phase") { p ->
         when (p) {
             0 -> Splash { splash = false }
             1 -> Box(Modifier.safeDrawingPadding()) { Auth(store) }
-            3 -> Box(Modifier.safeDrawingPadding()) { VerifyScreen(store) }
             4 -> Box(Modifier.safeDrawingPadding()) { MailScreen(store) }
             5 -> Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) { RocketHero(Modifier.fillMaxWidth().height(220.dp)) }
             else -> {
@@ -119,7 +118,11 @@ private fun App(store: Store) {
                                 r == "moments" -> Hub(store, { go("movie") }, { go("activity") }, { go("events") })
                                 r == "events" -> Events(store, ::back)
                                 r == "explore" -> Explore(store, ::back, ::person) { go("chat:$it") }
-                                r == "me" -> CardWeb(store, null, { go("create") }) { go("activity") }
+                                r == "me" -> Column(Modifier.fillMaxSize()) {
+                                    VerifyStrip { go("verify") }
+                                    Box(Modifier.weight(1f)) { CardWeb(store, null, { go("create") }) { go("activity") } }
+                                }
+                                r == "verify" -> VerifyScreen(store, ::back)
                                 r == "activity" -> ActivityScreen(store, ::back, ::person)
                                 r == "movie" -> Movie(store, ::back, ::person) { go("chat:$it") }
                                 r.startsWith("chat:") -> r.removePrefix("chat:").let { n -> ChatThread(store, n, ::back) { person(n) } }
