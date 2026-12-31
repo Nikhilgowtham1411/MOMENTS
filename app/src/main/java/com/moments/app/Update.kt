@@ -12,6 +12,17 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
@@ -34,6 +45,37 @@ object Updates {
     private const val TRUSTED = "https://github.com/Nikhilgowtham1411/MOMENTS/releases/download/"
 
     data class Release(val code: Long, val url: String)
+
+    /** A newer version, once one has been seen. Updating is always my choice. */
+    var available by mutableStateOf<Release?>(null)
+    var status by mutableStateOf("")
+    private var file: File? = null
+
+    /** Looks for a newer version and says so once, in the phone's notifications. */
+    suspend fun check(ctx: Context) {
+        val r = withContext(Dispatchers.IO) { newer(ctx) } ?: return
+        available = r
+        val seen = ctx.getSharedPreferences("updates", Context.MODE_PRIVATE)
+        if (seen.getLong("told", 0) >= r.code) return
+        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel("updates", "App updates", NotificationManager.IMPORTANCE_HIGH))
+        val tap = PendingIntent.getActivity(ctx, 1, Jump.intent(ctx, "activity"), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        nm.notify(1, NotificationCompat.Builder(ctx, "updates").setSmallIcon(R.drawable.ic_note).setColor(0xFFFF6F91.toInt())
+            .setContentTitle("✦ New update available").setContentText("Update when you like. Tap to see.").setContentIntent(tap).setAutoCancel(true).build())
+        seen.edit().putLong("told", r.code).apply()
+    }
+
+    suspend fun update(ctx: Context) {
+        val r = available ?: return
+        file?.takeIf { it.exists() && it.name == "Moments-${r.code}.apk" }?.let { install(ctx, it); return }
+        if (status == "Downloading…") return
+        status = "Downloading…"
+        val f = withContext(Dispatchers.IO) { download(ctx, r) }
+        file = f
+        status = if (f == null) "Download failed. Check internet and try again." else "Downloaded. Tap Update to install."
+        if (f != null) install(ctx, f)
+    }
 
     private fun open(url: String) = (URL(url).openConnection() as HttpURLConnection).apply { connectTimeout = 10_000; readTimeout = 30_000 }
 
@@ -75,52 +117,34 @@ object Updates {
 
 class UpdateWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result {
-        val ctx = applicationContext
-        val r = withContext(Dispatchers.IO) { Updates.newer(ctx) } ?: return Result.success()
-        val seen = ctx.getSharedPreferences("updates", Context.MODE_PRIVATE)
-        if (seen.getLong("told", 0) >= r.code) return Result.success()
-        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return Result.success()
-        val nm = ctx.getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel("updates", "App updates", NotificationManager.IMPORTANCE_DEFAULT))
-        val tap = PendingIntent.getActivity(ctx, 0, Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP), PendingIntent.FLAG_IMMUTABLE)
-        nm.notify(1, NotificationCompat.Builder(ctx, "updates").setSmallIcon(R.drawable.ic_note)
-            .setContentTitle("Moments update is ready").setContentText("Tap to update").setContentIntent(tap).setAutoCancel(true).build())
-        seen.edit().putLong("told", r.code).apply()
+        Updates.check(applicationContext)
         return Result.success()
     }
 }
 
-/** Checks each time the app opens and offers the new version. */
+/** Checks each time the app opens. Nothing covers the screen. */
 @Composable
 fun UpdatePrompt() {
-    val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var release by remember { mutableStateOf<Updates.Release?>(null) }
-    var file by remember { mutableStateOf<File?>(null) }
-    var status by remember { mutableStateOf("") }
+    val ctx = LocalContext.current.applicationContext
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     LaunchedEffect(Unit) {
         if (Build.VERSION.SDK_INT >= 33) ask.launch(Manifest.permission.POST_NOTIFICATIONS)
-        release = withContext(Dispatchers.IO) { Updates.newer(ctx) }
+        Updates.check(ctx)
     }
-    val r = release ?: return
-    AlertDialog(onDismissRequest = { release = null }, containerColor = Sheet,
-        title = { Text("New update ready") },
-        text = { Text(status.ifEmpty { "Update Moments now? Your card and chats stay." }) },
-        confirmButton = {
-            TextButton({
-                val ready = file
-                if (ready != null) Updates.install(ctx, ready)
-                else if (status != "Downloading…") {
-                    status = "Downloading…"
-                    scope.launch {
-                        val f = withContext(Dispatchers.IO) { Updates.download(ctx, r) }
-                        file = f
-                        status = if (f == null) "Download failed. Check internet and tap Update again." else "Downloaded. Tap Update to install."
-                        if (f != null) Updates.install(ctx, f)
-                    }
-                }
-            }) { Text("Update", color = Pop) }
-        },
-        dismissButton = { TextButton({ release = null }) { Text("Later", color = Dim) } })
+}
+
+/** Pinned above the notifications while a newer version exists. */
+@Composable
+fun UpdateCard() {
+    val r = Updates.available ?: return
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Brush.horizontalGradient(listOf(Color(0x40FFC9A8), Color(0x40FF6F91)))).padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.weight(1f)) {
+            Text("✦ New update available", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+            Text(Updates.status.ifEmpty { "Version 0.1.${r.code}. Your card and chats stay." }, color = Color(0xFFF3DDEA), fontSize = 12.sp)
+        }
+        TextButton({ scope.launch { Updates.update(ctx) } }) { Text("Update", color = Color.White, fontWeight = FontWeight.Bold) }
+    }
 }

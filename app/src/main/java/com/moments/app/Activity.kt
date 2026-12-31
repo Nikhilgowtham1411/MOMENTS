@@ -23,6 +23,7 @@ fun ActivityScreen(store: Store, onBack: () -> Unit, onPerson: (String) -> Unit)
     LaunchedEffect(store.unread) { if (store.unread > 0) store.readNotes() }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         TopBar("Activity", onBack)
+        UpdateCard()
         Choices(listOf("Notifications", "Following", "Liked & saved", "Settings"), tab) { tab = it }
         when (tab) {
             0 -> { if (store.notes.isEmpty()) Text("Nothing yet.", color = Dim); store.notes.forEach { Line(it) } }
