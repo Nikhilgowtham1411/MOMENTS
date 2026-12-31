@@ -13,7 +13,7 @@ android {
         versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
         versionName = "0.1." + (System.getenv("GITHUB_RUN_NUMBER") ?: "1")
     }
-    // The real key lives in GitHub's secrets. The test key is only used until those are added.
+    // The real key lives in GitHub's secrets, never in this project.
     val ownKey = System.getenv("MOMENTS_KEY_FILE")
     signingConfigs {
         if (ownKey != null) create("own") {
@@ -23,19 +23,13 @@ android {
             keyAlias = "moments"
             keyPassword = System.getenv("MOMENTS_KEY_PASS")
         }
-        getByName("debug") {
-            storeFile = file("test.keystore")
-            storePassword = "android"
-            keyAlias = "test"
-            keyPassword = "android"
-        }
     }
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
-            signingConfig = signingConfigs.getByName(if (ownKey != null) "own" else "debug")
+            if (ownKey != null) signingConfig = signingConfigs.getByName("own")
         }
     }
     lint { checkReleaseBuilds = false }

@@ -23,7 +23,8 @@ jobs:
             echo "MOMENTS_KEY_FILE=$RUNNER_TEMP/moments.p12" >> "$GITHUB_ENV"
             echo "::notice::Signing with the private key"
           else
-            echo "::warning::Signing with the public test key"
+            echo "::error::Signing secrets are missing"
+            exit 1
           fi
       - name: Build
         env:
