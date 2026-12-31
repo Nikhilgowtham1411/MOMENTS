@@ -26,7 +26,7 @@ fun ActivityScreen(store: Store, onBack: () -> Unit, onPerson: (String) -> Unit)
         UpdateCard()
         Choices(listOf("Notifications", "Following", "Liked & saved", "Settings"), tab) { tab = it }
         when (tab) {
-            0 -> { if (store.notes.isEmpty()) Text("Nothing yet.", color = Dim); store.notes.forEach { Line(it) } }
+            0 -> { NotifyCheck(); if (store.notes.isEmpty()) Text("Nothing yet.", color = Dim); store.notes.forEach { Line(it) } }
             1 -> {
                 if (store.following.isEmpty()) Text("You are not following anyone. Try the Nearby tab.", color = Dim)
                 store.following.toList().forEach { n ->

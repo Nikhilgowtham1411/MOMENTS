@@ -15,6 +15,7 @@ class Push : FirebaseMessagingService() {
             if (!Cloud.on) return@runBlocking
             withTimeoutOrNull(15_000) {
                 when (message.data["t"]) {
+                    "test" -> Notes.show(applicationContext, "Notifications are working on this phone", "activity")
                     "call" -> runCatching { Calls.check() }
                     "feed" -> runCatching { Cloud.refresh() }
                     "near" -> runCatching { Near.look(applicationContext) }

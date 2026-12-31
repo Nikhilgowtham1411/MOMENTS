@@ -146,7 +146,7 @@ class Store(private val ctx: Context) {
     /** [keep] adds it to the Activity list; chat messages only ring. [quiet] only lists it. */
     fun notify(text: String, route: String = "activity", title: String = "Moments", keep: Boolean = true, quiet: Boolean = false) {
         // Likes and my own actions stay quiet while the app is open; messages, requests and people near me do not.
-        if (!quiet && (!Link.inFront || route != "activity")) Notes.show(ctx, text, route, title)
+        if (!quiet) Notes.show(ctx, text, route, title)
         if (!keep) return
         notes.add(0, text)
         while (notes.size > 50) notes.removeAt(notes.lastIndex)
@@ -155,7 +155,7 @@ class Store(private val ctx: Context) {
     }
     fun readNotes() { unread = 0; p.edit().putInt("unread", 0).apply() }
     fun toggleFollow(name: String) {
-        if (name in following) following.remove(name) else { following.add(name); notify("You followed ${nameOf(name)}") }
+        if (name in following) following.remove(name) else { following.add(name); notify("You followed ${nameOf(name)}", quiet = true) }
         if (Cloud.isCloud(name)) Cloud.follow(name, name in following)
         p.edit().putStringSet("following", following.toSet()).apply()
     }

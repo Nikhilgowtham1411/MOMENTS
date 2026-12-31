@@ -95,10 +95,19 @@ object Cloud {
     suspend fun pushToken(token: String) {
         if (!on) return
         ext("token", JSONObject().put("token", token))
-        prefs.edit().putString("push", "$me:$token").apply()
+        registered = "$me:$token"
     }
 
-    fun savePush(token: String) { if (on && prefs.getString("push", "") != "$me:$token") go { pushToken(token) } }
+    /** Told to the server again each time the app starts, in case it lost or moved this phone's address. */
+    private var registered = ""
+    fun savePush(token: String) { if (on && registered != "$me:$token") go { pushToken(token) } }
+
+    /** Sends a real notification to my own account: says how many phones are registered and what Firebase answered. */
+    suspend fun testPush(token: String): Pair<Int, Int> {
+        pushToken(token)
+        val r = ext("pushtest")
+        return r.optInt("phones") to r.optInt("status")
+    }
 
     private suspend fun ext(path: String, body: JSONObject = JSONObject()): JSONObject = withContext(Dispatchers.IO) {
         try { JSONObject(http(path, body.toString().toByteArray(), "application/json", EXTRA).decodeToString()) }

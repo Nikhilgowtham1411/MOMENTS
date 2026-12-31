@@ -9,39 +9,63 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.app.NotificationManagerCompat
-import kotlinx.coroutines.delay
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import com.google.firebase.messaging.FirebaseMessaging
+import kotlinx.coroutines.launch
 
-/** Shown only while the phone itself is stopping or delaying Moments' notifications. */
+private fun settings(ctx: Context, intent: Intent) {
+    runCatching { ctx.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        .onFailure { runCatching { ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+}
+
+/** Shows what stops notifications on this phone, and sends a real one to prove they arrive. */
 @Composable
 fun NotifyCheck() {
-    val ctx = LocalContext.current
-    val prefs = remember { ctx.getSharedPreferences("notify", Context.MODE_PRIVATE) }
-    var off by remember { mutableStateOf(false) }
-    var held by remember { mutableStateOf(false) }
-    var hidden by remember { mutableStateOf(prefs.getBoolean("battery", false)) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            off = !NotificationManagerCompat.from(ctx).areNotificationsEnabled()
-            held = !ctx.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName)
-            delay(2000)
-        }
+    val ctx = LocalContext.current.applicationContext
+    val scope = rememberCoroutineScope()
+    var allowed by remember { mutableStateOf(true) }
+    var battery by remember { mutableStateOf(true) }
+    var result by remember { mutableStateOf("") }
+    fun read() {
+        allowed = NotificationManagerCompat.from(ctx).areNotificationsEnabled()
+        battery = ctx.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName)
     }
-    if (!off && (!held || hidden)) return
-    Column(Modifier.fillMaxWidth().glass(24).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(if (off) "🔕 Notifications are off" else "🔋 Your phone may block alerts", color = Color.White, fontWeight = FontWeight.Bold)
-        Text(if (off) "You will not hear about messages, calls or people near you."
-            else "In the next screen allow Auto launch, and set Battery use to Unrestricted or Allow background activity.", color = Dim, fontSize = 13.sp)
-        BigButton(if (off) "Turn on" else "Open settings") {
-            val to = if (off) Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)
-                else Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + ctx.packageName))
-            runCatching { ctx.startActivity(to) }
+    // Read again on coming back from the phone's settings.
+    val owner = LocalLifecycleOwner.current
+    DisposableEffect(owner) {
+        read()
+        val watch = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_RESUME) read() }
+        owner.lifecycle.addObserver(watch)
+        onDispose { owner.lifecycle.removeObserver(watch) }
+    }
+    Column(Modifier.fillMaxWidth().glass(18).padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (!allowed) {
+            Text("Notifications are turned off for Moments.", color = Rose)
+            TextButton({ settings(ctx, Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)) }) { Text("Turn on", color = Pop) }
         }
-        if (!off) TextButton({ prefs.edit().putBoolean("battery", true).apply(); hidden = true }) { Text("Done, hide this", color = Dim) }
+        if (!battery) {
+            Text("Battery saving can hold back notifications while Moments is closed. Set Moments to unrestricted.", color = Dim, fontSize = 13.sp)
+            TextButton({ settings(ctx, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}"))) }) { Text("Open battery settings", color = Pop) }
+        }
+        if (Cloud.on) TextButton({
+            result = "Sending…"
+            val failed = { result = "This phone could not register with Google. Check the internet and Google Play services." }
+            runCatching {
+                FirebaseMessaging.getInstance().token.addOnFailureListener { failed() }.addOnSuccessListener { token ->
+                    scope.launch {
+                        result = runCatching { Cloud.testPush(token) }.fold(
+                            { (phones, status) -> if (status == 200) "Sent. It should appear in a few seconds." else "Not sent (phones $phones, code $status)." },
+                            { it.message ?: "Could not send" })
+                    }
+                }
+            }.onFailure { failed() }
+        }) { Text("Send a test notification", color = Pop) }
+        if (result.isNotEmpty()) Text(result, color = Dim, fontSize = 13.sp)
     }
 }

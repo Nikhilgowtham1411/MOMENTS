@@ -159,6 +159,14 @@ const api = {
     return json({ likes: likes.results, follows: follows.results });
   },
 
+  async pushtest(env, me) {
+    const phones = (await q(env, "SELECT count(*) n FROM pushes WHERE uid=?", me).first()).n;
+    await q(env, "DELETE FROM rates WHERE k='fcm'").run();
+    await push(env, me, "test");
+    const last = await q(env, "SELECT n FROM rates WHERE k='fcm'").first();
+    return json({ phones, status: last ? last.n : -1 });
+  },
+
   async poke(env, me, b) {
     const to = Number(b.to) || 0;
     const blocked = await q(env, "SELECT 1 x FROM blocks WHERE (uid=?1 AND other=?2) OR (uid=?2 AND other=?1)", me, to).first();
