@@ -1,5 +1,6 @@
 package com.moments.app
 
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -46,9 +47,11 @@ fun Explore(store: Store, onBack: () -> Unit, onPerson: (String) -> Unit, onChat
     fun Tile(post: Post, modifier: Modifier, big: Boolean) {
         val shape = RoundedCornerShape(topStart = if (big) 34.dp else 20.dp, topEnd = 8.dp, bottomEnd = if (big) 34.dp else 20.dp, bottomStart = 8.dp)
         Box(modifier.clip(shape).background(Panel).clickable { shown = store.key(post) }, contentAlignment = Alignment.Center) {
-            val img = rememberPhoto(post.photo.substringBefore('|'))
+            val video = post.photo.isEmpty() && post.link.isNotEmpty()
+            val img = rememberPhoto(if (video) rememberCover(post.link) else post.photo.substringBefore('|'))
             if (img != null) Image(img, "Post", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            else Text(if (post.link.isNotEmpty()) "▶ ${post.text}" else post.text, Modifier.padding(10.dp), color = Color.White, fontSize = 12.sp, maxLines = 6)
+            else Text(post.text, Modifier.padding(10.dp), color = Color.White, fontSize = 12.sp, maxLines = 6)
+            if (video) Text("▶", Modifier.size(if (big) 52.dp else 36.dp).clip(CircleShape).background(Color(0x99120717)).wrapContentSize(), color = Color.White, fontSize = if (big) 22.sp else 15.sp)
             val extra = post.photo.split("|").size
             if (extra > 1) Text("▣ $extra", Modifier.align(Alignment.TopEnd).padding(8.dp).background(Color(0x99120717), RoundedCornerShape(8.dp)).padding(horizontal = 6.dp), color = Color.White, fontSize = 11.sp)
             if (post.likes > 0) Text("♥ ${post.likes}", Modifier.align(Alignment.BottomStart).padding(8.dp), color = Color.White, fontSize = 12.sp)

@@ -44,7 +44,7 @@ import kotlinx.coroutines.delay
 import org.json.JSONObject
 import java.io.File
 
-private val instagram = Regex("instagram\\.com/(?:[A-Za-z0-9_.]+/)?(p|reel|reels|tv)/([A-Za-z0-9_-]+)")
+internal val instagram = Regex("instagram\\.com/(?:[A-Za-z0-9_.]+/)?(p|reel|reels|tv)/([A-Za-z0-9_-]+)")
 private val anyLink = Regex("https://\\S+")
 
 private fun open(ctx: Context, url: String) {
@@ -67,6 +67,7 @@ fun LinkCard(link: String) {
             Box(Modifier.onGloballyPositioned { val y = it.positionInWindow().y + it.size.height / 2f; onScreen = y > screen.height * 0.15f && y < screen.height * 0.85f }) {
                 if (onScreen) Player("https://www.instagram.com/$kind/${m.groupValues[2]}/", link)
                 else Box(Modifier.fillMaxWidth().height(480.dp).background(Color.Black), contentAlignment = Alignment.Center) {
+                    rememberPhoto(rememberCover(link))?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
                     Icon(Icons.Default.PlayCircle, null, Modifier.size(52.dp), tint = Pop)
                 }
             }

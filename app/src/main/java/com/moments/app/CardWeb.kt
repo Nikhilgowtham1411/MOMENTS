@@ -36,8 +36,8 @@ import org.json.JSONObject
 private fun hex(c: Long) = "#%06X".format(c and 0xFFFFFF)
 
 /** Small copies of the photos in [posts], for the grid on the ID card. */
-private fun thumbs(posts: List<Post>): String = org.json.JSONArray(posts.take(30).map { post ->
-    val picture = post.photo.split("|").firstOrNull { it.isNotEmpty() }?.let { loadBitmap(it, 360) }?.let { bitmap ->
+private fun thumbs(ctx: android.content.Context, posts: List<Post>): String = org.json.JSONArray(posts.take(30).map { post ->
+    val picture = post.photo.split("|").firstOrNull { it.isNotEmpty() }.let { it ?: Covers.cached(ctx, post.link).ifEmpty { null } }?.let { loadBitmap(it, 360) }?.let { bitmap ->
         val out = java.io.ByteArrayOutputStream()
         bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 78, out)
         "data:image/jpeg;base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
@@ -75,7 +75,14 @@ fun CardWeb(store: Store, who: Person?, onCreate: () -> Unit = {}, design: Strin
     }
 
     // A post added or deleted shows on the card at once.
-    LaunchedEffect(store.posts.size) { web?.evaluateJavascript("window.__moments&&window.__moments.refresh()", null) }
+    val app = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    LaunchedEffect(store.posts.size) {
+        web?.evaluateJavascript("window.__moments&&window.__moments.refresh()", null)
+        // Covers of shared reels arrive one by one and fill their tiles.
+        store.posts.toList().filter { (if (who == null) it.mine else it.authorId == who.id) && it.photo.isEmpty() && it.link.isNotEmpty() }.take(30).forEach {
+            if (Covers.cached(app, it.link).isEmpty() && Covers.get(app, it.link).isNotEmpty()) web?.evaluateJavascript("window.__moments&&window.__moments.refresh()", null)
+        }
+    }
 
     AndroidView(modifier = Modifier.fillMaxSize(), factory = { ctx ->
         val loader = WebViewAssetLoader.Builder().addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(ctx)).build()
@@ -110,7 +117,7 @@ fun CardWeb(store: Store, who: Person?, onCreate: () -> Unit = {}, design: Strin
             if (who != null) addJavascriptInterface(object {
                 @JavascriptInterface fun design(): String = design
                 @JavascriptInterface fun open(id: String) { post { opened = id.toLongOrNull() } }
-                @JavascriptInterface fun posts(): String = thumbs(store.posts.toList().filter { it.authorId == who.id })
+                @JavascriptInterface fun posts(): String = thumbs(ctx, store.posts.toList().filter { it.authorId == who.id })
                 @JavascriptInterface fun photo(): String = runCatching {
                     "data:image/jpeg;base64," + Base64.encodeToString(java.io.File(who.card.photo).readBytes(), Base64.NO_WRAP)
                 }.getOrDefault("")
@@ -125,7 +132,7 @@ fun CardWeb(store: Store, who: Person?, onCreate: () -> Unit = {}, design: Strin
                         }
                     }
                 }
-                @JavascriptInterface fun posts(): String = thumbs(store.posts.toList().filter { it.mine })
+                @JavascriptInterface fun posts(): String = thumbs(ctx, store.posts.toList().filter { it.mine })
                 @JavascriptInterface fun photo(): String = runCatching {
                     "data:image/jpeg;base64," + Base64.encodeToString(java.io.File(store.card.photo).readBytes(), Base64.NO_WRAP)
                 }.getOrDefault("")
