@@ -251,7 +251,7 @@ fun VerifyScreen(store: Store, done: () -> Unit) {
             }
             Text(if (check.failed.isNotEmpty()) check.failed else if (started) check.hint else "Good light, no mask or sunglasses.",
                 color = if (check.failed.isNotEmpty()) Rose else Color.White, fontSize = 20.sp, textAlign = TextAlign.Center, fontWeight = FontWeight.Bold)
-            if (Cloud.woman) Text("For women's accounts, one selfie from this check goes to the Moments admin for approval. It is deleted as soon as they decide.",
+            if (Cloud.woman) Text("One selfie from this check goes to the Moments team for approval. It is deleted as soon as they decide.",
                 color = Color(0xFFFFD45A), fontSize = 12.sp, textAlign = TextAlign.Center)
             if (check.passed) { if (saving.isNotEmpty()) TextButton({ scope.launch { save() } }) { Text(saving, color = Pop) } }
             else if (!started || check.failed.isNotEmpty()) BigButton(if (check.failed.isNotEmpty()) "Try again" else "Start check") {

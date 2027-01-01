@@ -13,11 +13,14 @@ input{width:100%;box-sizing:border-box;padding:12px;border-radius:12px;border:1p
 button{border:0;border-radius:99px;padding:9px 16px;background:#ff6f91;color:#1a0f24;font-weight:700;font-size:14px}
 button.soft{background:#43305a;color:#fff}button.bad{background:#e5264a;color:#fff}
 img{max-width:100%;border-radius:14px;margin-top:8px}
+.tag{display:inline-block;margin:8px 6px 0 0;padding:3px 10px;border-radius:99px;font-size:12px;font-weight:700;color:#140b1c}
+.tag.verified{background:#5be38b}.tag.pending{background:#ffd45a}.tag.rejected{background:#ff5c74}.tag.flag{background:#ff9ec0}
+details{margin-top:8px}summary{cursor:pointer;color:#ff9ec0;font-size:13px}
 #say{color:#ffd45a;min-height:20px}
 </style></head><body><main><h1>Moments Admin</h1><div id="say" role="status"></div><div id="app"></div></main>
 <script>
 const app = document.getElementById("app"), say = t => document.getElementById("say").textContent = t || "";
-let token = "", word = "";
+let token = "", word = "", filter = "all";
 try { token = sessionStorage.getItem("t") || ""; } catch (e) {}
 const el = (tag, props, ...kids) => { const n = Object.assign(document.createElement(tag), props || {}); n.append(...kids.filter(k => k != null)); return n; };
 const btn = (text, run, kind) => el("button", { textContent: text, className: kind || "", onclick: run });
@@ -51,15 +54,15 @@ const act = safe(async (body, question) => {
   say("Working…"); await load(body); say("Done");
 });
 async function load(body) {
-  const d = await api("admin", { q: word, ...body });
+  const d = await api("admin", { q: word, filter, ...body });
   const list = (await api("queue")).list;
-  const nums = el("div", { className: "nums" }, ...[["People", d.counts.users], ["Active today", d.counts.today], ["Posts", d.counts.posts], ["Waiting", d.counts.waiting], ["Reports", d.counts.reports]]
+  const c = d.counts;
+  const nums = el("div", { className: "nums" }, ...[["People", c.users], ["Active today", c.today], ["Posts", c.posts], ["Selfies waiting", c.waiting], ["Reports", c.reports]]
     .map(([name, n]) => el("div", { className: "box" }, el("b", { textContent: n }), name)));
-  const waiting = list.map(o => el("div", { className: "box" }, o.name + "  @" + o.username, el("br"),
+  const decide = (uid, ok) => safe(async () => { await api("decide", { uid, ok }); await load(); });
+  const waiting = list.map(o => el("div", { className: "box" }, o.name + "  @" + o.username + "  · ID " + o.uid, el("div", { className: "dim", textContent: o.email || "no mail" }),
     el("img", { src: "data:image/jpeg;base64," + o.photo, alt: "Selfie" }),
-    el("div", { className: "row" },
-      btn("Approve", safe(async () => { await api("decide", { uid: o.uid, ok: true }); await load(); })),
-      btn("Reject", safe(async () => { await api("decide", { uid: o.uid, ok: false }); await load(); }), "bad"))));
+    el("div", { className: "row" }, btn("Approve", decide(o.uid, true)), btn("Reject", decide(o.uid, false), "bad"))));
   const reports = d.reports.map(r => {
     const box = el("div", { className: "box" }, "@" + r.username + (r.cid ? " · post" : " · person"), el("div", { className: "dim", textContent: r.n + " report(s): " + r.reason }));
     if (r.text) box.append(el("div", { textContent: r.text }));
@@ -74,21 +77,35 @@ async function load(body) {
     box.append(row);
     return box;
   });
-  const search = el("input", { placeholder: "Search username or name, then press Enter", value: word, onkeydown: safe(async e => { if (e.key === "Enter") { word = search.value; await load(); } }) });
+  const search = el("input", { placeholder: "Search name, @id, mail or user ID, then press Enter", value: word, onkeydown: safe(async e => { if (e.key === "Enter") { word = search.value; await load(); } }) });
+  const tabs = el("div", { className: "row" }, ...[["all", "All", c.users], ["verified", "Verified", c.verified], ["pending", "Pending", c.pending], ["rejected", "Rejected", c.rejected], ["changed", "Changed after verify"]]
+    .map(([key, name, n]) => btn(name + (n === undefined ? "" : " " + (n || 0)), safe(async () => { filter = key; await load(); }), filter === key ? "" : "soft")));
+  const when = t => new Date(t).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
   const people = d.users.map(u => {
-    const state = u.state === 1 || (!u.state && u.v) ? "Verified" : u.state === 2 ? "Waiting" : u.state === 3 ? "Not verified" : "Not checked";
-    return el("div", { className: "box" }, u.name + "  @" + u.username + (u.admin ? "  · admin" : ""),
-      el("div", { className: "dim", textContent: state + (u.email ? " · " + u.email : "") }),
-      el("div", { className: "row" },
-        btn("Verify", () => act({ act: "verify", uid: u.id })),
-        btn("Unverify", () => act({ act: "unverify", uid: u.id }), "soft"),
-        u.admin ? null : btn("Delete", () => act({ act: "delete", uid: u.id }, "Delete @" + u.username + " and everything they posted?"), "bad")));
+    const box = el("div", { className: "box" }, el("b", { textContent: u.name }), "  @" + u.username + (u.admin ? "  · team" : ""),
+      el("div", { className: "dim", textContent: "User ID " + u.id + " · " + (u.email ? u.email + (u.mailok ? "" : " (not confirmed)") : "no mail") }),
+      el("span", { className: "tag " + u.status, textContent: u.status[0].toUpperCase() + u.status.slice(1) }),
+      u.changed ? el("span", { className: "tag flag", textContent: "Changed name/ID after verify" }) : null);
+    const past = d.history.filter(h => h.uid === u.id);
+    if (past.length) box.append(el("details", {}, el("summary", { textContent: "History (" + past.length + ")" }), ...past.map(h => el("div", { className: "dim",
+      textContent: when(h.at) + " · " + (h.field === "name" ? "Name: " + h.old + " → " + h.new : h.field === "id" ? "ID: @" + h.old + " → @" + h.new : h.new) }))));
+    const row = el("div", { className: "row" });
+    if (u.selfie) row.append(btn("See selfie", safe(async e => {
+      const p = await api("admin", { act: "selfie", uid: u.id });
+      e.target.remove(); box.append(el("img", { src: "data:image/jpeg;base64," + p.photo, alt: "Selfie" }));
+    }), "soft"));
+    if (u.status !== "verified") row.append(btn("Verify", () => act({ act: "verify", uid: u.id }, "Mark @" + u.username + " as verified?")));
+    if (u.status !== "rejected") row.append(btn("Reject", () => act({ act: "unverify", uid: u.id }, "Reject @" + u.username + "? They can try again with a new selfie."), "bad"));
+    if (d.owner && u.id !== d.me) row.append(btn(u.admin ? "Remove from team" : "Add to team", () => act({ act: "team", uid: u.id, on: !u.admin }, (u.admin ? "Remove @" : "Give dashboard access to @") + u.username + "?"), "soft"));
+    if (!u.admin) row.append(btn("Delete", () => act({ act: "delete", uid: u.id }, "Delete @" + u.username + " and everything they posted?"), "soft"));
+    box.append(row);
+    return box;
   });
   const none = t => el("div", { className: "dim", textContent: t });
   app.replaceChildren(el("div", { className: "row" }, btn("Refresh", safe(() => load()), "soft"), btn("Log out", () => { token = ""; try { sessionStorage.removeItem("t"); } catch (x) {} say(); login(); }, "soft")),
     nums, el("h2", { textContent: "Selfies waiting" }), ...(waiting.length ? waiting : [none("Nothing waiting.")]),
     el("h2", { textContent: "Reports" }), ...(reports.length ? reports : [none("No reports.")]),
-    el("h2", { textContent: "People" }), search, ...people);
+    el("h2", { textContent: "People" }), tabs, search, ...(people.length ? people : [none("No one here.")]));
 }
 token ? safe(load)() : login();
 </script></body></html>

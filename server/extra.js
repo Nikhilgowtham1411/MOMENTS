@@ -67,6 +67,19 @@ async function told(env, me, to, what) {
   return { title: "✦ Moments", body, tag: what === "comment" ? "comment:" + name : body, channel: "social", go: "activity" };
 }
 
+const log = (env, uid, what) => q(env, "INSERT INTO history(uid,field,old,new,at) VALUES(?,'status','',?,?)", uid, what, Date.now()).run();
+
+// The team's word on an account. A rejected one may try again as often as it likes.
+async function judge(env, me, uid, ok) {
+  if (!await q(env, "SELECT 1 x FROM users WHERE id=?", uid).first()) return;
+  const now = Date.now(), by = await q(env, "SELECT username FROM users WHERE id=?", me).first();
+  await env.DB.batch([
+    q(env, "INSERT OR REPLACE INTO reviews(uid,state,photo,at) VALUES(?,?,'',?)", uid, ok ? 1 : 3, now),
+    ok ? q(env, "INSERT OR REPLACE INTO verified(uid,at) VALUES(?,?)", uid, now) : q(env, "DELETE FROM verified WHERE uid=?", uid),
+    ok ? q(env, "DELETE FROM strikes WHERE uid=?", uid) : q(env, "INSERT OR REPLACE INTO strikes(uid,at) VALUES(?,?)", uid, now)]);
+  await log(env, uid, (ok ? "Approved by @" : "Rejected by @") + (by ? by.username : me));
+}
+
 const api = {
   async key(env, me, b) {
     const pub = str(b.pub, 200);
@@ -204,15 +217,20 @@ const api = {
   },
   // Only the fact that the live face check passed is kept; no picture ever leaves the phone.
   async verified(env, me, b) {
-    const woman = ((await q(env, "SELECT gender FROM users WHERE id=?", me).first()) || {}).gender === "Woman";
+    // After the team rejects an account, its next selfie goes to the team too, whoever it is.
+    const struck = !!await q(env, "SELECT 1 x FROM strikes WHERE uid=?", me).first();
+    const woman = struck || ((await q(env, "SELECT gender FROM users WHERE id=?", me).first()) || {}).gender === "Woman";
     // Cheating at the check shows as "Not verified" until a real one passes.
-    if (b.fail === true) await q(env, "INSERT INTO reviews(uid,state,photo,at) VALUES(?1,3,'',?2) ON CONFLICT(uid) DO UPDATE SET state=3,at=?2 WHERE state NOT IN (1,2)", me, Date.now()).run();
+    if (b.fail === true) {
+      await q(env, "INSERT INTO reviews(uid,state,photo,at) VALUES(?1,3,'',?2) ON CONFLICT(uid) DO UPDATE SET state=3,at=?2 WHERE state NOT IN (1,2)", me, Date.now()).run();
+      await log(env, me, "Live check failed (looked fake)");
+    }
     if (b.pass === true) {
       if (!woman) await q(env, "DELETE FROM reviews WHERE uid=? AND state=3", me).run();
       const selfie = str(b.selfie, 38000);
       if (!woman) await q(env, "INSERT OR IGNORE INTO verified(uid,at) VALUES(?,?)", me, Date.now()).run();
       else if (/^[A-Za-z0-9+/=]{1000,}$/.test(selfie)) {
-        await q(env, "INSERT OR IGNORE INTO verified(uid,at) VALUES(?,?)", me, Date.now()).run();
+        if (!struck) await q(env, "INSERT OR IGNORE INTO verified(uid,at) VALUES(?,?)", me, Date.now()).run();
         await q(env, "INSERT INTO reviews(uid,state,photo,at) VALUES(?1,2,?2,?3) ON CONFLICT(uid) DO UPDATE SET state=2,photo=?2,at=?3 WHERE state!=1", me, selfie, Date.now()).run();
       }
     }
@@ -247,13 +265,14 @@ const api = {
   },
   async queue(env, me) {
     if (!await q(env, "SELECT 1 x FROM admins WHERE uid=?", me).first()) return json({ error: "Not allowed" }, 403);
-    const rows = (await q(env, "SELECT r.uid, u.name, u.username, r.photo FROM reviews r JOIN users u ON u.id=r.uid WHERE r.state=2 ORDER BY r.at LIMIT 5").all()).results;
+    const rows = (await q(env, "SELECT r.uid, u.name, u.username, r.photo, m.email FROM reviews r JOIN users u ON u.id=r.uid LEFT JOIN mails m ON m.uid=u.id WHERE r.state=2 AND r.photo!='' ORDER BY r.at LIMIT 10").all()).results;
     return json({ list: rows });
   },
   // The picture is erased the moment a decision is made.
   async decide(env, me, b) {
     if (!await q(env, "SELECT 1 x FROM admins WHERE uid=?", me).first()) return json({ error: "Not allowed" }, 403);
-    await q(env, "UPDATE reviews SET state=?, photo='' WHERE uid=? AND state=2", b.ok === true ? 1 : 3, Number(b.uid) || 0).run();
+    const uid = Number(b.uid) || 0;
+    if (await q(env, "SELECT 1 x FROM reviews WHERE uid=? AND state=2", uid).first()) await judge(env, me, uid, b.ok === true);
     return json({});
   },
   // Email check by a 6 digit code. Stays off until the mail script's address and password are set.
@@ -313,6 +332,10 @@ const api = {
     const no = () => json({ error: "Not allowed" }, 403);
     if (!await q(env, "SELECT 1 x FROM admins WHERE uid=?", me).first()) return no();
     const uid = Number(b.uid) || 0, cid = Number(b.cid) || 0, all = async (sql, ...a) => (await q(env, sql, ...a).all()).results;
+    if (b.act === "selfie") {
+      const p = await q(env, "SELECT photo FROM reviews WHERE uid=? AND state=2", uid).first();
+      return json({ photo: p ? p.photo : "" });
+    }
     if (b.act === "photo") {
       const p = await q(env, "SELECT media FROM posts WHERE uid=? AND cid=?", uid, cid).first();
       const m = p && await q(env, "SELECT data FROM media WHERE id=?", p.media.split(",")[0]).first();
@@ -322,10 +345,14 @@ const api = {
       for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode(...bytes.subarray(i, i + 8192));
       return json({ photo: btoa(s) });
     }
+    const owner = (await q(env, "SELECT username FROM users WHERE id=?", me).first())?.username === "moments";
     if (b.act === "verify" || b.act === "unverify") {
-      const state = b.act === "verify" ? 1 : 3;
-      if (state === 1) await q(env, "INSERT OR IGNORE INTO verified(uid,at) VALUES(?,?)", uid, Date.now()).run();
-      await q(env, "INSERT OR REPLACE INTO reviews(uid,state,photo,at) VALUES(?,?,'',?)", uid, state, Date.now()).run();
+      await judge(env, me, uid, b.act === "verify");
+    } else if (b.act === "team") {
+      // Only the official account chooses who else may open the dashboard.
+      if (!owner || uid === me) return no();
+      if (b.on === true) await q(env, "INSERT OR IGNORE INTO admins(uid) SELECT id FROM users WHERE id=?", uid).run();
+      else await env.DB.batch([q(env, "DELETE FROM admins WHERE uid=?", uid), q(env, "DELETE FROM sessions WHERE uid=?", uid)]);
     } else if (b.act === "dismiss") {
       await q(env, "DELETE FROM reports WHERE other=? AND cid=?", uid, cid).run();
     } else if (b.act === "unpost") {
@@ -340,14 +367,21 @@ const api = {
         "DELETE FROM follows WHERE uid=?1 OR other=?1", "DELETE FROM links WHERE a=?1 OR b=?1", "DELETE FROM messages WHERE sender=?1 OR recipient=?1",
         "DELETE FROM groups WHERE uid=?1", "DELETE FROM blocks WHERE uid=?1 OR other=?1", "DELETE FROM reports WHERE uid=?1 OR other=?1"].map(s => q(env, s, uid)));
     }
-    const word = str(b.q, 30).toLowerCase().replace(/[%_\\]/g, ""), day = Date.now() - 86400000;
-    const counts = await q(env, `SELECT (SELECT count(*) FROM users) users, (SELECT count(*) FROM users WHERE seen>?1) today, (SELECT count(*) FROM posts) posts,
-      (SELECT count(*) FROM reviews WHERE state=2) waiting, (SELECT count(*) FROM reports) reports`, day).first();
-    const reports = await all(`SELECT r.other uid, r.cid, count(*) n, max(r.reason) reason, u.username, p.text, p.media FROM reports r JOIN users u ON u.id=r.other
-      LEFT JOIN posts p ON p.uid=r.other AND p.cid=r.cid GROUP BY r.other, r.cid ORDER BY max(r.at) DESC LIMIT 30`);
-    const users = await all(`SELECT u.id, u.username, u.name, m.email, r.state, v.uid v, a.uid admin FROM users u LEFT JOIN mails m ON m.uid=u.id AND m.ok=1
-      LEFT JOIN reviews r ON r.uid=u.id LEFT JOIN verified v ON v.uid=u.id LEFT JOIN admins a ON a.uid=u.id WHERE u.username LIKE ?1 OR lower(u.name) LIKE ?1 ORDER BY u.id DESC LIMIT 50`, "%" + word + "%");
-    return json({ counts, reports, users });
+    const word = str(b.q, 30).toLowerCase().replace(/[%_\\]/g, ""), day = Date.now() - 86400000, filter = str(b.filter, 10);
+    const status = "CASE WHEN r.state=3 THEN 'rejected' WHEN r.state=1 OR (r.state IS NULL AND v.uid IS NOT NULL) THEN 'verified' ELSE 'pending' END";
+    const changed = "EXISTS(SELECT 1 FROM history h WHERE h.uid=u.id AND h.field!='status' AND h.at>v.at)";
+    const from = "FROM users u LEFT JOIN reviews r ON r.uid=u.id LEFT JOIN verified v ON v.uid=u.id";
+    const counts = await q(env, "SELECT (SELECT count(*) FROM users) users, (SELECT count(*) FROM users WHERE seen>?1) today, (SELECT count(*) FROM posts) posts, "
+      + "(SELECT count(*) FROM reports) reports, (SELECT count(*) FROM reviews WHERE state=2 AND photo!='') waiting", day).first();
+    for (const row of await all("SELECT " + status + " s, count(*) n " + from + " GROUP BY s")) counts[row.s] = row.n;
+    const reports = await all("SELECT r.other uid, r.cid, count(*) n, max(r.reason) reason, u.username, p.text, p.media FROM reports r JOIN users u ON u.id=r.other "
+      + "LEFT JOIN posts p ON p.uid=r.other AND p.cid=r.cid GROUP BY r.other, r.cid ORDER BY max(r.at) DESC LIMIT 30");
+    const only = filter === "changed" ? changed : ["verified", "pending", "rejected"].includes(filter) ? status + "='" + filter + "'" : "1";
+    const users = await all("SELECT u.id, u.username, u.name, m.email, m.ok mailok, " + status + " status, " + changed + " changed, a.uid admin, "
+      + "(r.state=2 AND r.photo!='') selfie " + from + " LEFT JOIN mails m ON m.uid=u.id LEFT JOIN admins a ON a.uid=u.id "
+      + "WHERE (u.username LIKE ?1 OR lower(u.name) LIKE ?1 OR lower(m.email) LIKE ?1 OR u.id=?2) AND " + only + " ORDER BY u.id DESC LIMIT 100", "%" + word + "%", Number(word) || 0);
+    const history = users.length ? await all("SELECT uid, field, old, new, at FROM history WHERE uid IN (" + users.map(u => Number(u.id)).join(",") + ") ORDER BY id DESC LIMIT 600") : [];
+    return json({ counts, reports, users, history, owner, me });
   },
   async ice(env) {
     const plain = [{ urls: ["stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"] }];
