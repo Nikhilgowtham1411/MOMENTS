@@ -21,7 +21,7 @@ details{margin-top:8px}summary{cursor:pointer;color:#ff9ec0;font-size:13px}
 <script>
 const app = document.getElementById("app"), say = t => document.getElementById("say").textContent = t || "";
 let token = "", word = "", filter = "all";
-try { token = sessionStorage.getItem("t") || ""; } catch (e) {}
+try { token = localStorage.getItem("t") || ""; } catch (e) {}
 const el = (tag, props, ...kids) => { const n = Object.assign(document.createElement(tag), props || {}); n.append(...kids.filter(k => k != null)); return n; };
 const btn = (text, run, kind) => el("button", { textContent: text, className: kind || "", onclick: run });
 async function api(path, body) {
@@ -44,7 +44,7 @@ function login() {
     e.preventDefault(); say("Checking…");
     const u = user.value.trim().toLowerCase();
     token = (await api("enter", { username: u, pass: await stretch(u, pass.value) })).token;
-    try { sessionStorage.setItem("t", token); } catch (x) {}
+    try { localStorage.setItem("t", token); } catch (x) {}
     say(); await load();
   });
   app.replaceChildren(el("form", { className: "box", onsubmit: go }, user, pass, el("button", { textContent: "Log in" })));
@@ -102,7 +102,7 @@ async function load(body) {
     return box;
   });
   const none = t => el("div", { className: "dim", textContent: t });
-  app.replaceChildren(el("div", { className: "row" }, btn("Refresh", safe(() => load()), "soft"), btn("Log out", () => { token = ""; try { sessionStorage.removeItem("t"); } catch (x) {} say(); login(); }, "soft")),
+  app.replaceChildren(el("div", { className: "row" }, btn("Refresh", safe(() => load()), "soft"), btn("Log out", () => { token = ""; try { localStorage.removeItem("t"); } catch (x) {} say(); login(); }, "soft")),
     nums, el("h2", { textContent: "Selfies waiting" }), ...(waiting.length ? waiting : [none("Nothing waiting.")]),
     el("h2", { textContent: "Reports" }), ...(reports.length ? reports : [none("No reports.")]),
     el("h2", { textContent: "People" }), tabs, search, ...(people.length ? people : [none("No one here.")]));

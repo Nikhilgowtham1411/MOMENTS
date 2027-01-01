@@ -31,7 +31,7 @@ jobs:
           MOMENTS_KEY_PASS: ${{ secrets.MOMENTS_KEY_PASS }}
         run: |
           set -o pipefail
-          gradle :app:assembleRelease --no-daemon --stacktrace 2>&1 | tee build.log
+          gradle :app:assembleRelease :team:assembleRelease --no-daemon --stacktrace 2>&1 | tee build.log
       - name: Publish error log
         if: failure()
         run: |
@@ -46,3 +46,11 @@ jobs:
         run: |
           cp app/build/outputs/apk/release/app-release.apk Moments.apk
           gh release create "v0.1.${GITHUB_RUN_NUMBER}" Moments.apk --title "Moments 0.1.${GITHUB_RUN_NUMBER}" --notes "${{ github.event.head_commit.message && 'New update' || 'New update' }}" --latest
+      # The team app has its own fixed address and is never the "latest" release, which the main app updates from.
+      - name: Release team app
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp team/build/outputs/apk/release/team-release.apk MomentsTeam.apk
+          gh release view team >/dev/null 2>&1 || gh release create team --title "Moments Team" --notes "Dashboard app for the team" --latest=false
+          gh release upload team MomentsTeam.apk --clobber
