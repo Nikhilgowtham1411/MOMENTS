@@ -294,19 +294,17 @@ fun VerifyStrip(verify: () -> Unit) {
 fun PrivacyRow() {
     if (!Cloud.on) return
     val scope = rememberCoroutineScope()
-    var about by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf("") }
     LaunchedEffect(Unit) { runCatching { Cloud.privacy() } }
+    Column(Modifier.fillMaxWidth()) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(18.dp)).background(Color(0x22FFFFFF)).padding(horizontal = 14.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Column(Modifier.weight(1f)) {
             Text(if (Cloud.isPrivate) "🔒 Private" else "🌍 Public", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
             Text(note.ifEmpty { if (Cloud.isPrivate) "Only people you accept see your posts and moments." else "Everyone on Moments can see your posts and moments." }, color = Dim, fontSize = 11.sp)
         }
-        TextButton({ about = true }) { Text("ⓘ", color = Color.White, fontSize = 18.sp) }
         Switch(Cloud.isPrivate, { wanted -> scope.launch { note = runCatching { Cloud.privacy(wanted) }.fold({ "" }, { "Could not change it. Check your internet." }) } })
     }
-    if (about) AlertDialog(onDismissRequest = { about = false }, containerColor = Sheet, title = { Text("Verification badges") },
-        text = { Text("Verified: the team looked at your selfie and approved it. Changing your name or ID needs a new selfie.\n\nProcessing: your selfie is waiting for the team.\n\nRejected: the team or the check could not confirm you. The reason is shown, and you can try again.\n\nPending: no selfie sent yet.") },
-        confirmButton = { TextButton({ about = false }) { Text("OK", color = Pop) } })
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { TermsLink("Verification badges & terms") }
+    }
 }
