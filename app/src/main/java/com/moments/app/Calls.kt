@@ -35,6 +35,9 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -208,65 +211,72 @@ private fun Incoming(c: CallInfo, accept: () -> Unit, decline: () -> Unit) {
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     Canvas(Modifier.fillMaxSize()) {
                         val s = time.value / 1000f
-                        val r = 74.dp.toPx()
-                        for (i in 0..3) {
-                            val f = (s / 1.8f + i / 4f) % 1f
-                            drawCircle(Color(0xFFFF6F91).copy(alpha = (1f - f) * 0.6f), r + f * 120.dp.toPx(), style = Stroke(5.dp.toPx() * (1f - f) + 1f))
+                        val r = 82.dp.toPx()
+                        // Light rushing out from behind the picture.
+                        for (i in 0 until 80) {
+                            val f = (i * 0.618f + s * (0.3f + (i % 7) * 0.08f)) % 1f
+                            val a = i * 2.399f
+                            val d = Offset(cos(a), sin(a))
+                            val from = r + f * f * size.height * 0.75f
+                            drawLine(tones[i % 4].copy(alpha = (f * 2f).coerceAtMost(1f) * 0.75f), center + d * from, center + d * (from + 6.dp.toPx() + f * f * 64.dp.toPx()), 1.dp.toPx() + f * 3.dp.toPx(), StrokeCap.Round)
                         }
-                        for ((k, color, turn) in listOf(Triple(38f, Color(0x739A5CFF), -0.9f), Triple(25f, Color(0x99FF6F91), 0.7f), Triple(13f, Color(0xD9FFC9A8), 1.4f))) {
-                            val petal = Path()
-                            for (i in 0..90) {
-                                val a = i / 90f * 2f * PI.toFloat()
-                                val d = r + k.dp.toPx() * (0.7f + 0.3f * sin(a * 6f + s * turn * 4f))
-                                val point = center + Offset(cos(a), sin(a)) * d
-                                if (i == 0) petal.moveTo(point.x, point.y) else petal.lineTo(point.x, point.y)
+                        // Every beat throws out a great heart.
+                        for (i in 0..2) {
+                            val f = (s / 1.15f + i) % 3f / 3f
+                            val k = r * 1.15f + f * size.width * 0.55f
+                            val x = center.x
+                            val y = center.y + 6.dp.toPx()
+                            val heart = Path().apply {
+                                moveTo(x, y + k)
+                                cubicTo(x - k * 1.6f, y - k * 0.1f, x - k * 0.7f, y - k * 1.4f, x, y - k * 0.45f)
+                                cubicTo(x + k * 0.7f, y - k * 1.4f, x + k * 1.6f, y - k * 0.1f, x, y + k)
                             }
-                            drawPath(petal, color)
+                            drawPath(heart, (if (f < 0.5f) Color(0xFFFF6F91) else Color(0xFFB99CFF)).copy(alpha = (1f - f) * 0.85f), style = Stroke(9.dp.toPx() * (1f - f) + 1f))
                         }
-                        rotate(s * 170f) { drawCircle(Brush.sweepGradient(listOf(Color(0xFFFFD45A), Color(0xFFFF6F91), Color(0xFF9A5CFF), Color(0xFFFFD45A))), r, style = Stroke(9.dp.toPx())) }
-                        fun at(q: Float) = center + Offset(cos(q) * minOf(size.width * 0.42f, 165.dp.toPx()), sin(q) * 66.dp.toPx() + cos(q) * 48.dp.toPx())
-                        val q = s * 2.6f
-                        var last = at(q)
-                        for (i in 1..28) {
-                            val point = at(q - i * 0.055f)
-                            val f = 1f - i / 29f
-                            drawLine(Color(0xFFFF9EC0).copy(alpha = f), last, point, 9.dp.toPx() * f, StrokeCap.Round)
-                            last = point
-                        }
-                        val here = at(q)
-                        val ahead = at(q + 0.05f) - here
-                        val w = 42.dp.toPx()
-                        translate(here.x, here.y) {
-                            rotate(atan2(ahead.y, ahead.x) * 180f / PI.toFloat(), Offset.Zero) {
-                                drawPath(Path().apply { moveTo(w / 2, 0f); lineTo(-w / 2, -w * 0.34f); lineTo(-w * 0.22f, 0f); close() }, Color.White)
-                                drawPath(Path().apply { moveTo(w / 2, 0f); lineTo(-w / 2, w * 0.34f); lineTo(-w * 0.22f, 0f); close() }, Color(0xFFFFC9D8))
-                            }
+                        drawCircle(Brush.radialGradient(listOf(Color(0x99FF6F91), Color.Transparent), center, r * 2.1f), r * 2.1f)
+                        // Broken neon rings turning against each other.
+                        for ((gap, turn, color) in listOf(Triple(14f, 140f, Color(0xFFFFD45A)), Triple(28f, -100f, Color(0xFFFF6F91)), Triple(43f, 65f, Color(0xFF9A5CFF)))) {
+                            val d = r + gap.dp.toPx()
+                            val parts = if (gap < 20f) 3 else if (gap < 35f) 4 else 6
+                            for (i in 0 until parts) drawArc(color, s * turn + i * 360f / parts, 360f / parts * 0.55f, false, center - Offset(d, d),
+                                androidx.compose.ui.geometry.Size(d * 2, d * 2), style = Stroke(4.5.dp.toPx(), cap = StrokeCap.Round))
                         }
                     }
-                    // Beats like a heart, after zooming in.
-                    Box(Modifier.size(132.dp).graphicsLayer {
-                            val q = (time.value / 500f).coerceIn(0f, 1f)
-                            val beat = (time.value % 1100) / 1100f
-                            val k = q * (1f + (1f - q) * 0.9f) * (1f + if (beat < 0.3f) 0.12f * abs(sin(beat / 0.15f * PI.toFloat())) else 0f)
-                            scaleX = k; scaleY = k
-                        }.clip(CircleShape).background(Brush.linearGradient(listOf(Color(0xFFFFC9A8), Color(0xFFFF6F91)))), contentAlignment = Alignment.Center) {
-                        Text(c.name.take(1).uppercase(), color = Color(0xFF2A0F14), fontSize = 56.sp, fontWeight = FontWeight.Bold)
+                    // Spins in like a coin, then thumps twice like a heart.
+                    val photo = rememberPhoto(Link.current().peers["c_${c.peer}"]?.card?.photo.orEmpty())
+                    Box(Modifier.size(164.dp).graphicsLayer {
+                            val q = (time.value / 900f).coerceIn(0f, 1f)
+                            val p = (time.value % 1150) / 1150f
+                            val beat = if (p < 0.12f) sin(p / 0.12f * PI.toFloat()) else if (p > 0.18f && p < 0.3f) 0.65f * sin((p - 0.18f) / 0.12f * PI.toFloat()) else 0f
+                            val k = q * (1f + beat * 0.14f)
+                            scaleX = k; scaleY = k; rotationY = (1f - q) * 540f
+                        }.clip(CircleShape).background(Brush.linearGradient(listOf(Color(0xFFFFC9A8), Color(0xFFFF6F91)))).border(3.dp, Color.White, CircleShape), contentAlignment = Alignment.Center) {
+                        if (photo != null) Image(photo, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                        else Text(c.name.take(1).uppercase(), color = Color(0xFF2A0F14), fontSize = 70.sp, fontWeight = FontWeight.Bold)
                     }
                 }
                 Row(Modifier.fillMaxWidth().padding(bottom = 24.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.weight(1f).height(66.dp).clip(RoundedCornerShape(50)).background(Color(0x2EFFFFFF)).border(1.dp, Color(0x55FF9EC0), RoundedCornerShape(50))
+                    // Not now shivers; Pick up throws rings.
+                    Box(Modifier.weight(1f).height(66.dp).graphicsLayer { val p = (time.value % 1600) / 1600f; rotationZ = if (p < 0.3f) 5f * sin(p * 70f) else 0f }.clip(RoundedCornerShape(50)).background(Color(0x2EFFFFFF)).border(1.dp, Color(0x55FF9EC0), RoundedCornerShape(50))
                         .clickable(onClick = decline), contentAlignment = Alignment.Center) {
                         Text("✕  Not now", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                     }
                     // Pick up keeps beating, with a shine running across it.
-                    Box(Modifier.weight(1.4f).height(66.dp).graphicsLayer { val k = 1f + 0.06f * abs(sin(time.value / 260f)); scaleX = k; scaleY = k }
+                    Box(Modifier.weight(1.4f).height(66.dp).drawBehind {
+                            for (i in 0..1) {
+                                val f = (time.value / 1200f + i / 2f) % 1f
+                                val grow = f * 14.dp.toPx()
+                                drawRoundRect(Color(0xFFFF6F91).copy(alpha = 1f - f), Offset(-grow, -grow), androidx.compose.ui.geometry.Size(size.width + grow * 2, size.height + grow * 2),
+                                    androidx.compose.ui.geometry.CornerRadius(size.height), style = Stroke(3.dp.toPx()))
+                            }
+                        }.graphicsLayer { val k = 1f + 0.06f * abs(sin(time.value / 260f)); scaleX = k; scaleY = k }
                         .clip(RoundedCornerShape(50)).background(Brush.horizontalGradient(listOf(Color(0xFFFFC9A8), Color(0xFFFF6F91), Color(0xFFB07CFF))))
                         .drawWithContent {
                             drawContent()
                             val x = (time.value % 1600) / 1600f * size.width * 2f - size.width * 0.5f
                             drawRect(Brush.linearGradient(listOf(Color.Transparent, Color(0x8CFFFFFF), Color.Transparent), Offset(x, 0f), Offset(x + size.width * 0.25f, size.height)))
                         }.clickable(onClick = accept), contentAlignment = Alignment.Center) {
-                        Text("♥  Pick up", color = Color(0xFF2A0F14), fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                        Text("♥  Pick up", Modifier.graphicsLayer { translationY = -abs(sin(time.value / 200f)) * 5.dp.toPx() }, color = Color(0xFF2A0F14), fontSize = 19.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -296,6 +306,11 @@ private fun CallScreen(c: CallInfo) {
     // The page has its own End button; this screen's is only for when the page never appears.
     var drawn by remember(c.id) { mutableStateOf(false) }
     val audio = remember { ctx.getSystemService(AudioManager::class.java) }
+    // Their picture, handed to the page so that it can be the middle of the call.
+    val face = remember(c.id) {
+        val path = Link.current().peers["c_${c.peer}"]?.card?.photo.orEmpty()
+        if (path.isEmpty()) "" else runCatching { "data:image/*;base64," + android.util.Base64.encodeToString(java.io.File(path).readBytes(), android.util.Base64.NO_WRAP) }.getOrDefault("")
+    }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
         if (r.values.all { it }) allowed = true else Calls.active = null
     }
@@ -362,6 +377,7 @@ private fun CallScreen(c: CallInfo) {
                     addJavascriptInterface(object {
                         @JavascriptInterface fun ice(): String = servers
                         @JavascriptInterface fun name(): String = c.name
+                        @JavascriptInterface fun photo(): String = face
                         @JavascriptInterface fun ready() { post { ready = true } }
                         @JavascriptInterface fun up() { post { drawn = true } }
                         @JavascriptInterface fun signal(type: String, data: String) {

@@ -31,11 +31,31 @@ button{background:none;border:0;color:#fff;font-size:11px;display:flex;flex-dire
 button:nth-child(2){animation-delay:.07s}button:nth-child(3){animation-delay:.14s}button:nth-child(4){animation-delay:.21s}button:nth-child(5){animation-delay:.28s}button:nth-child(6){animation-delay:.35s}
 @keyframes pop{from{opacity:0;transform:scale(.2)}to{opacity:1;transform:none}}
 button:active{transform:scale(.84)}
-button span{width:52px;height:52px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,.13);border:1px solid rgba(255,255,255,.2);transition:background .25s,box-shadow .25s}
+button{animation:pop .5s cubic-bezier(.2,1.8,.4,1) both}
+button span{position:relative;animation:float 2.2s ease-in-out infinite;width:52px;height:52px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,.13);border:1px solid rgba(255,255,255,.2);transition:background .25s,box-shadow .25s}
 button.off span{background:linear-gradient(135deg,#ffc9a8,#ff6f91);color:#2a0f14;box-shadow:0 0 22px rgba(255,111,145,.85)}
 #end span{background:linear-gradient(135deg,#ff6f91,#e8294f);box-shadow:0 0 24px rgba(232,69,95,.8)}
+/* A ring of colour keeps circling each button, and every picture moves in its own way. */
+button span:before{content:"";position:absolute;inset:-4px;border-radius:50%;padding:2.5px;background:conic-gradient(transparent 0 20%,#ffd45a,#ff6f91,#9a5cff,transparent 75%);
+  -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;animation:spin 2s linear infinite}
+button:nth-child(2) span{animation-delay:-.4s}button:nth-child(3) span{animation-delay:-.8s}button:nth-child(4) span{animation-delay:-1.2s}button:nth-child(5) span{animation-delay:-1.6s}button:nth-child(6) span{animation-delay:-2s}
+@keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-9px)}}
+@keyframes spin{to{transform:rotate(360deg)}}
+#mute svg{animation:talk .9s ease-in-out infinite}
+@keyframes talk{50%{transform:scale(1.25)}}
+#spk svg{animation:boom 1.1s ease-in-out infinite}
+@keyframes boom{20%{transform:scale(1.25) rotate(-12deg)}40%{transform:scale(.95) rotate(10deg)}60%{transform:none}}
+#love svg{animation:beat 1.1s infinite;fill:#ff4d6d;stroke:#ff9ec0}
+@keyframes beat{0%,40%,100%{transform:scale(1)}12%{transform:scale(1.4)}24%{transform:scale(1.05)}32%{transform:scale(1.25)}}
+#cam svg{animation:peek 2s ease-in-out infinite}
+@keyframes peek{30%{transform:rotate(-14deg) scale(1.15)}60%{transform:rotate(12deg)}}
+#flip svg{animation:spin 2.4s cubic-bezier(.7,0,.3,1) infinite}
+#end span{animation:ring 1.4s infinite}
+#end span:after{content:"";position:absolute;inset:0;border-radius:50%;border:3px solid #ff6f91;animation:wave 1.4s ease-out infinite}
+@keyframes ring{0%,45%,100%{transform:translateY(0) rotate(0) scale(1)}8%{transform:translateY(-6px) rotate(-16deg) scale(1.1)}16%{transform:rotate(15deg) scale(1.1)}24%{transform:rotate(-12deg) scale(1.08)}32%{transform:rotate(9deg)}}
+@keyframes wave{from{transform:scale(1);opacity:.9}to{transform:scale(1.8);opacity:0}}
 svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-#end svg{transform:rotate(135deg);fill:#fff;stroke:none}
+#end svg{transform:rotate(135deg);animation:none!important;fill:#fff;stroke:none}
 .calm #who{opacity:0;transform:translateY(-40px)}
 .calm #dock{opacity:0;transform:translateY(130px);pointer-events:none}
 .calm #frame{top:24px}
@@ -75,7 +95,48 @@ function size(){const d=devicePixelRatio||1;W=innerWidth;H=innerHeight;for(const
 addEventListener('resize',size);size();
 function glow(c,x,y,r,col){const g=c.createRadialGradient(x,y,0,x,y,r);g.addColorStop(0,col);g.addColorStop(1,'rgba(0,0,0,0)');c.fillStyle=g;c.beginPath();c.arc(x,y,r,0,7);c.fill()}
 function heart(c,x,y,r,col){c.fillStyle=col;c.beginPath();c.moveTo(x,y+r);c.bezierCurveTo(x-r*1.6,y-r*.1,x-r*.7,y-r*1.4,x,y-r*.45);c.bezierCurveTo(x+r*.7,y-r*1.4,x+r*1.6,y-r*.1,x,y+r);c.fill()}
-function plane(c,x,y,a,w){c.save();c.translate(x,y);c.rotate(a);c.fillStyle='#fff';c.beginPath();c.moveTo(w/2,0);c.lineTo(-w/2,-w*.34);c.lineTo(-w*.22,0);c.fill();c.fillStyle='#ffc9d8';c.beginPath();c.moveTo(w/2,0);c.lineTo(-w/2,w*.34);c.lineTo(-w*.22,0);c.fill();c.restore()}
+const face=new Image(),url=Call.photo?Call.photo():'';if(url)face.src=url;
+const streaks=Array.from({length:90},()=>({a:Math.random()*7,d:Math.random(),v:.25+Math.random()*.6,c:tones[Math.random()*4|0]}));
+let waves=[],lastBeat=0,born=0;
+function heartPath(c,x,y,r){c.beginPath();c.moveTo(x,y+r);c.bezierCurveTo(x-r*1.6,y-r*.1,x-r*.7,y-r*1.4,x,y-r*.45);c.bezierCurveTo(x+r*.7,y-r*1.4,x+r*1.6,y-r*.1,x,y+r)}
+// lub-dub: two quick thumps, then rest.
+const thump=p=>p<.12?Math.sin(p/.12*Math.PI):p>.18&&p<.3?.65*Math.sin((p-.18)/.12*Math.PI):0;
+function portal(t,s,cx,cy,loud){
+  if(!born)born=t;
+  const age=(t-born)/900,q=Math.min(age,1),back=1+2.7*Math.pow(q-1,3)+1.7*Math.pow(q-1,2);
+  // Light rushing out from behind the picture.
+  fx.lineCap='round';
+  for(const k of streaks){const f=(k.d+s*k.v*(live?.35+loud*2:.7))%1,r0=70+f*f*Math.max(W,H)*.7,len=6+f*f*70;
+    fx.strokeStyle=k.c;fx.globalAlpha=Math.min(1,f*2)*.75;fx.lineWidth=1+f*3;fx.beginPath();fx.moveTo(cx+Math.cos(k.a)*r0,cy+Math.sin(k.a)*r0);fx.lineTo(cx+Math.cos(k.a)*(r0+len),cy+Math.sin(k.a)*(r0+len));fx.stroke()}
+  fx.globalAlpha=1;
+  const period=live?1:1.15,p=(s%period)/period,b=live?Math.min(loud*2.2,1):thump(p),n=Math.floor(s/period);
+  if(live?loud>.12&&t-lastBeat>380:n!==lastBeat){lastBeat=live?t:n;waves.push(t)}
+  waves=waves.filter(w=>t-w<1600);
+  const R=Math.max(1,Math.min(86,W*.23)*back*(1+b*.14));
+  // Every beat throws out a great heart.
+  for(const w of waves){const f=(t-w)/1600;fx.globalAlpha=(1-f)*.85;fx.strokeStyle=f<.5?'#ff6f91':'#b99cff';fx.lineWidth=9*(1-f)+1;heartPath(fx,cx,cy+6,R*1.15+f*W*.55);fx.stroke()}
+  fx.globalAlpha=1;
+  glow(fx,cx,cy,R*2.1,'rgba(255,111,145,'+(.45+b*.4)+')');
+  // Broken neon rings turning against each other.
+  for(const [gap,turn,col,wide,parts] of [[14,2.4,'#ffd45a',5,3],[27,-1.7,'#ff6f91',4,4],[42,1.1,'#9a5cff',3,6]]){
+    fx.strokeStyle=col;fx.lineWidth=wide;fx.shadowColor=col;fx.shadowBlur=16;
+    for(let i=0;i<parts;i++){const a=s*turn+i*Math.PI*2/parts,r=R+gap+b*gap*.4;fx.beginPath();fx.arc(cx,cy,r,a,a+Math.PI*2/parts*.55);fx.stroke();
+      fx.fillStyle='#fff';fx.beginPath();fx.arc(cx+Math.cos(a+Math.PI*2/parts*.55)*r,cy+Math.sin(a+Math.PI*2/parts*.55)*r,wide*.8,0,7);fx.fill()}
+  }
+  fx.shadowBlur=0;
+  // The picture spins in like a coin, then sits there beating.
+  fx.save();fx.translate(cx,cy);fx.scale(q<1?Math.max(.06,Math.abs(Math.cos((1-q)*Math.PI*3))):1,1);
+  fx.beginPath();fx.arc(0,0,R,0,7);fx.clip();
+  if(face.complete&&face.naturalWidth){const m=Math.min(face.naturalWidth,face.naturalHeight);fx.drawImage(face,(face.naturalWidth-m)/2,(face.naturalHeight-m)/2,m,m,-R,-R,R*2,R*2)}
+  else{const g=fx.createLinearGradient(-R,-R,R,R);g.addColorStop(0,'#ffc9a8');g.addColorStop(1,'#ff6f91');fx.fillStyle=g;fx.fillRect(-R,-R,R*2,R*2);
+    fx.fillStyle='#2a0f14';fx.font='bold '+R*.9+'px sans-serif';fx.textAlign='center';fx.textBaseline='middle';fx.fillText(first,0,4)}
+  // A shine sweeps across it now and then.
+  const x=((s*.55)%1.6)*R*4-R*3,sh=fx.createLinearGradient(x,-R,x+R,R);sh.addColorStop(0,'rgba(255,255,255,0)');sh.addColorStop(.5,'rgba(255,255,255,.55)');sh.addColorStop(1,'rgba(255,255,255,0)');fx.fillStyle=sh;fx.fillRect(-R,-R,R*2,R*2);
+  fx.restore();
+  fx.strokeStyle='#fff';fx.lineWidth=4;fx.beginPath();fx.arc(cx,cy,R,0,7);fx.stroke();
+  // Little hearts orbit on a tilted path.
+  for(let i=0;i<5;i++){const a=s*1.5+i*1.2566,d=R+66,near=Math.sin(a);if(age>1)heart(fx,cx+Math.cos(a)*Math.min(d,W*.44),cy+near*d*.5,7+near*4,tones[i%4])}
+}
 function shower(n){for(let i=0;i<n;i++)hearts.push({x:W*(.15+Math.random()*.7),y:H*.86+Math.random()*60,vy:2+Math.random()*3,r:9+Math.random()*16,p:Math.random()*6,a:1,c:['#ff4d6d','#ff9ec0','#ffd45a','#b99cff'][i%4]})}
 function draw(t){
   const s=t/1000,cx=W/2,cy=H*.45;
@@ -92,21 +153,7 @@ function draw(t){
     for(const p of sparks){const y=((p.y-s*p.v)%1+1)%1*H,x=p.x*W+Math.sin(s+p.p)*14;fx.globalAlpha=.3+.6*Math.abs(Math.sin(s*2+p.p));fx.fillStyle=p.c;fx.beginPath();fx.arc(x,y,p.r,0,7);fx.fill()}
     fx.globalAlpha=1;
     let loud=0;if(analyser){analyser.getByteFrequencyData(levels);for(const v of levels)loud+=v;loud/=levels.length*255}
-    const R=64*(1+(live?loud*.55:.07*Math.sin(s*7)));
-    for(let i=0;i<4;i++){const f=(s/(live?3:1.8)+i/4)%1;fx.strokeStyle='rgba(255,111,145,'+(1-f)*.6+')';fx.lineWidth=5*(1-f)+1;fx.beginPath();fx.arc(cx,cy,R+f*120,0,7);fx.stroke()}
-    // A soft petal ring that moves with their voice.
-    for(const [k,col,turn] of [[34,'rgba(154,92,255,.45)',-.9],[22,'rgba(255,111,145,.6)',.7],[11,'rgba(255,201,168,.85)',1.4]]){
-      fx.fillStyle=col;fx.beginPath();
-      for(let i=0;i<=90;i++){const a=i/90*Math.PI*2,r=R+k*(.7+.3*Math.sin(a*6+s*turn*4)+(live?loud*1.8:0));const x=cx+Math.cos(a)*r,y=cy+Math.sin(a)*r;i?fx.lineTo(x,y):fx.moveTo(x,y)}
-      fx.fill()
-    }
-    const g=fx.createLinearGradient(cx-R,cy-R,cx+R,cy+R);g.addColorStop(0,'#ffc9a8');g.addColorStop(1,'#ff6f91');fx.fillStyle=g;fx.beginPath();fx.arc(cx,cy,R,0,7);fx.fill();
-    fx.fillStyle='#2a0f14';fx.font='bold '+R*.85+'px sans-serif';fx.textAlign='center';fx.textBaseline='middle';fx.fillText(first,cx,cy+3);
-    const at=q=>[cx+Math.cos(q)*Math.min(W*.4,160),cy+Math.sin(q)*66+Math.cos(q)*44];
-    const q=s*(live?1.1:2.6);
-    for(let i=24;i>0;i--){const a=at(q-i*.06),b=at(q-(i-1)*.06);fx.strokeStyle='rgba(255,158,192,'+(1-i/25)+')';fx.lineWidth=8*(1-i/25);fx.beginPath();fx.moveTo(a[0],a[1]);fx.lineTo(b[0],b[1]);fx.stroke()}
-    const h=at(q),n=at(q+.05);plane(fx,h[0],h[1],Math.atan2(n[1]-h[1],n[0]-h[0]),38);
-    for(let i=0;i<3;i++){const p=at(q+1.7+i*1.5);heart(fx,p[0],p[1],7+2*Math.sin(s*5+i),tones[i])}
+    portal(t,s,cx,cy,loud);
   }
   const f=(t-burst)/1200;
   if(burst&&f<=1){const out=1-(1-f)*(1-f);for(let i=0;i<30;i++){const a=i/30*7,d=(90+(i%3)*60)*out*1.6;fx.globalAlpha=1-f;heart(fx,cx+Math.cos(a)*d,cy+Math.sin(a)*d+f*f*60,9*(1-f)+2,tones[i%4])}fx.globalAlpha=1}
