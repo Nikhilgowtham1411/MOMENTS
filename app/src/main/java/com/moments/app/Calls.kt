@@ -112,7 +112,7 @@ object Calls {
             .setContentText(if (c.video) "Video call • tap to answer" else "Voice call • tap to answer").setCategory(NotificationCompat.CATEGORY_CALL)
             .setPriority(NotificationCompat.PRIORITY_MAX).setFullScreenIntent(tap, true)
             .setContentIntent(tap).setAutoCancel(true).setTimeoutAfter(30_000).setColor(0xFFFF6F91.toInt())
-            .addAction(0, "♥ Pick up", yes).addAction(0, "✕ Not now", no).build()
+            .addAction(0, "✓ Pick up", yes).addAction(0, "✕ Not now", no).build()
         n.flags = n.flags or android.app.Notification.FLAG_INSISTENT
         // The same name the server uses, so this replaces the plainer line the phone already drew.
         manager.notify("call", 0, n)
@@ -220,18 +220,22 @@ private fun Incoming(c: CallInfo, accept: () -> Unit, decline: () -> Unit) {
                             val from = r + f * f * size.height * 0.75f
                             drawLine(tones[i % 4].copy(alpha = (f * 2f).coerceAtMost(1f) * 0.75f), center + d * from, center + d * (from + 6.dp.toPx() + f * f * 64.dp.toPx()), 1.dp.toPx() + f * 3.dp.toPx(), StrokeCap.Round)
                         }
-                        // Every beat throws out a great heart.
+                        // Every beat throws out a great turning star.
                         for (i in 0..2) {
                             val f = (s / 1.15f + i) % 3f / 3f
-                            val k = r * 1.15f + f * size.width * 0.55f
+                            val k = r * 2f + f * size.width * 0.8f
                             val x = center.x
-                            val y = center.y + 6.dp.toPx()
-                            val heart = Path().apply {
-                                moveTo(x, y + k)
-                                cubicTo(x - k * 1.6f, y - k * 0.1f, x - k * 0.7f, y - k * 1.4f, x, y - k * 0.45f)
-                                cubicTo(x + k * 0.7f, y - k * 1.4f, x + k * 1.6f, y - k * 0.1f, x, y + k)
+                            val y = center.y
+                            val n = k * 0.17f
+                            val star = Path().apply {
+                                moveTo(x, y - k)
+                                quadraticTo(x + n, y - n, x + k, y)
+                                quadraticTo(x + n, y + n, x, y + k)
+                                quadraticTo(x - n, y + n, x - k, y)
+                                quadraticTo(x - n, y - n, x, y - k)
+                                close()
                             }
-                            drawPath(heart, (if (f < 0.5f) Color(0xFFFF6F91) else Color(0xFFB99CFF)).copy(alpha = (1f - f) * 0.85f), style = Stroke(9.dp.toPx() * (1f - f) + 1f))
+                            rotate(f * 90f) { drawPath(star, (if (f < 0.5f) Color(0xFFFF6F91) else Color(0xFFB99CFF)).copy(alpha = (1f - f) * 0.85f), style = Stroke(9.dp.toPx() * (1f - f) + 1f)) }
                         }
                         drawCircle(Brush.radialGradient(listOf(Color(0x99FF6F91), Color.Transparent), center, r * 2.1f), r * 2.1f)
                         // Broken neon rings turning against each other.
@@ -242,7 +246,7 @@ private fun Incoming(c: CallInfo, accept: () -> Unit, decline: () -> Unit) {
                                 androidx.compose.ui.geometry.Size(d * 2, d * 2), style = Stroke(4.5.dp.toPx(), cap = StrokeCap.Round))
                         }
                     }
-                    // Spins in like a coin, then thumps twice like a heart.
+                    // Spins in like a coin, then thumps twice.
                     val photo = rememberPhoto(Link.current().peers["c_${c.peer}"]?.card?.photo.orEmpty())
                     Box(Modifier.size(164.dp).graphicsLayer {
                             val q = (time.value / 900f).coerceIn(0f, 1f)
@@ -276,7 +280,7 @@ private fun Incoming(c: CallInfo, accept: () -> Unit, decline: () -> Unit) {
                             val x = (time.value % 1600) / 1600f * size.width * 2f - size.width * 0.5f
                             drawRect(Brush.linearGradient(listOf(Color.Transparent, Color(0x8CFFFFFF), Color.Transparent), Offset(x, 0f), Offset(x + size.width * 0.25f, size.height)))
                         }.clickable(onClick = accept), contentAlignment = Alignment.Center) {
-                        Text("♥  Pick up", Modifier.graphicsLayer { translationY = -abs(sin(time.value / 200f)) * 5.dp.toPx() }, color = Color(0xFF2A0F14), fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                        Text("✦  Pick up", Modifier.graphicsLayer { translationY = -abs(sin(time.value / 200f)) * 5.dp.toPx() }, color = Color(0xFF2A0F14), fontSize = 19.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
