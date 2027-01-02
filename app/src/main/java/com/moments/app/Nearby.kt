@@ -1,5 +1,15 @@
 package com.moments.app
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.*
@@ -28,7 +38,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 private val times = listOf(30, 60, 120, 360, 1440)
-fun ttlLabel(m: Int) = if (m < 60) "$m min" else "${m / 60} h"
+fun ttlLabel(m: Int) = if (m == 0) "never" else if (m < 60) "$m min" else if (m <= 1440) "${m / 60} h" else "${m / 1440} days"
 
 @Composable
 fun NearbySettings(store: Store) {
@@ -99,7 +109,7 @@ fun Nearby(store: Store, onActivity: () -> Unit, onPerson: (String) -> Unit, onC
             IconButton({ settings = true }) { Icon(Icons.Default.Settings, "Nearby settings", tint = Color.White) }
             Bell(store, onActivity)
         }
-        Choices(listOf("Near me", "Random"), mode) { mode = it }
+        ModePills(mode) { mode = it }
         if (mode == 0 && Cloud.on) OnlineNear(store) { picked = it }
         if (!Cloud.on) GoLive(store)
         if (mode == 1) RandomPane(store, onPerson, onChat)
@@ -118,6 +128,44 @@ fun Nearby(store: Store, onActivity: () -> Unit, onPerson: (String) -> Unit, onC
         confirmButton = { TextButton({ settings = false }) { Text("Done", color = Pop) } },
         title = { Text("Nearby settings") }, text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) { NearbySettings(store); SilencedList(store) } })
     picked?.let { PersonDialog(store, it, onPerson, onChat) { picked = null } }
+}
+
+/** Two glowing pills to switch between people close by and people who like the same things. */
+@Composable
+private fun ModePills(mode: Int, pick: (Int) -> Unit) {
+    val pills = listOf("Near by" to listOf(Color(0xFF14246B), Color(0xFF2E5BD8), Color(0xFF6A2FA0)), "RANDOM" to listOf(Color(0xFFFF1F6B), Color(0xFFFF4D2E), Color(0xFFFFB000)))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        pills.forEachIndexed { i, (label, colors) ->
+            val on = mode == i
+            val shape = RoundedCornerShape(18.dp)
+            Box(Modifier.weight(1f).height(54.dp).graphicsLayer { val s = if (on) 1f else 0.95f; scaleX = s; scaleY = s; alpha = if (on) 1f else 0.55f }
+                .clip(shape).background(Brush.horizontalGradient(colors)).border(if (on) 2.dp else 1.dp, Color.White.copy(alpha = if (on) 0.85f else 0.25f), shape)
+                .clickable { pick(i) }, contentAlignment = Alignment.Center) {
+                Text("✦ $label", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Black, letterSpacing = 0.5.sp)
+            }
+        }
+    }
+}
+
+/** With location allowed all the time, people near me hear about it even while Moments is closed. */
+@Composable
+private fun ClosedAlerts() {
+    if (Build.VERSION.SDK_INT < 29) return
+    val ctx = LocalContext.current
+    var allowed by remember { mutableStateOf(ctx.checkSelfPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION) == PackageManager.PERMISSION_GRANTED) }
+    val owner = LocalLifecycleOwner.current
+    // Read again on coming back from the phone's settings.
+    DisposableEffect(owner) {
+        val watch = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_RESUME) allowed = ctx.checkSelfPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION) == PackageManager.PERMISSION_GRANTED }
+        owner.lifecycle.addObserver(watch)
+        onDispose { owner.lifecycle.removeObserver(watch) }
+    }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed = it }
+    if (allowed) Text("✓ Nearby alerts work while Moments is closed (checked about every 15 minutes).", color = Color(0xFF5BE38B), fontSize = 12.sp)
+    else if (canLocate(ctx)) {
+        Text("For nearby alerts while Moments is closed, choose Location → \"Allow all the time\". Your exact place is never shown to anyone.", color = Dim, fontSize = 12.sp)
+        TextButton({ ask.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION) }) { Text("Allow all the time", color = Pop) }
+    }
 }
 
 /** People from anywhere on Moments, by how far they are. Distances are approximate and places are never shown. */
@@ -162,6 +210,7 @@ private fun OnlineNear(store: Store, onPick: (Person) -> Unit) {
             Choices(listOf("1 km", "3 km", "5 km", "11 km"), ranges.indexOf(km)) { km = ranges[it]; Near.save(ctx, km); people = emptyList(); note = "" }
             BigButton(if (busy) "Searching…" else "Search") { search() }
             Text("You stay on this list even after closing the app, until you choose Hide me.", color = Dim, fontSize = 12.sp)
+            ClosedAlerts()
         } else Text("You are hidden: nobody can find you, and you cannot see the list.", color = Dim, fontSize = 12.sp)
         if (note.isNotEmpty()) Text(note, color = Pop, fontSize = 13.sp)
     }
@@ -193,7 +242,7 @@ private fun RandomPane(store: Store, onPerson: (String) -> Unit, onChat: (String
     var searching by rememberSaveable { mutableStateOf(false) }
     var done by rememberSaveable { mutableStateOf(false) }
     var picked by remember { mutableStateOf<Person?>(null) }
-    val shown = (store.interests + listOf("Movies", "Music", "Travel", "Food", "Gaming")).distinct().take(maxOf(5, store.interests.size))
+    val shown = (store.interests + allInterests + store.interestsExtra).distinct()
     var online by remember { mutableStateOf(listOf<Person>()) }
     var error by remember { mutableStateOf("") }
     val found = (online + Link.online.keys.mapNotNull { store.peers[it] }.filter { p -> p.interests.any { it in store.interests } })
@@ -213,11 +262,12 @@ private fun RandomPane(store: Store, onPerson: (String) -> Unit, onChat: (String
                 FilterChip(i in store.interests, { store.toggleInterest(i); Link.hello(); done = false }, { Text(i) },
                     colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Pop, selectedLabelColor = Ink))
             }
-            IconButton({ adding = true }) { Icon(Icons.Default.Add, "Add interest", tint = Pop) }
+            AssistChip({ adding = true }, { Text("+ Add your own", color = Pop) })
         }
-        BigButton("Search") { done = false; searching = true }
+        if (store.interests.isEmpty()) Text("Pick at least one interest to use Random.", color = Pop, fontSize = 13.sp)
+        else BigButton("Search") { done = false; searching = true }
         if (searching) Orbit(true)
-        if (done) {
+        if (done && store.interests.isNotEmpty()) {
             Text("Suggested for you", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             if (error.isNotEmpty()) Text(error, color = Rose)
             else if (found.isEmpty()) Text("Nobody with these interests yet. People appear here after they turn on Show me.", color = Dim)

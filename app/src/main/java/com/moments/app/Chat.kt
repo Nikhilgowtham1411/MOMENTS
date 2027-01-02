@@ -159,7 +159,20 @@ fun ChatThread(store: Store, id: String, onBack: () -> Unit, onPerson: () -> Uni
             }
         }
         Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp).fillMaxWidth().glass(18).padding(start = 14.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(if (friend) "You are friends ✨" else "Stranger chat • vanishes after ${ttlLabel(store.ttl)}", Modifier.weight(1f).padding(vertical = 12.dp), color = Pop, fontSize = 13.sp)
+            val minutes = store.keepFor(id)
+            var timing by remember { mutableStateOf(false) }
+            Text(if (friend) "You are friends ✨" else if (minutes == 0) "Stranger chat • kept until you change it ▾" else "Stranger chat • vanishes after ${ttlLabel(minutes)} ▾",
+                Modifier.weight(1f).clickable(enabled = !friend) { timing = true }.padding(vertical = 12.dp), color = Pop, fontSize = 13.sp)
+            if (timing) AlertDialog(onDismissRequest = { timing = false }, containerColor = Sheet, title = { Text("Delete this chat after") },
+                text = {
+                    Column {
+                        Text("Only for this person, on your phone.", color = Dim, fontSize = 12.sp)
+                        listOf(120 to "2 hours", 1440 to "24 hours", 10080 to "7 days", 43200 to "30 days", 0 to "Never").forEach { (m, label) ->
+                            TextButton({ store.setKeep(id, m); timing = false }) { Text((if (m == minutes) "● " else "○ ") + label, color = if (m == minutes) Pop else Color.White) }
+                        }
+                    }
+                },
+                confirmButton = { TextButton({ timing = false }) { Text("Close", color = Dim) } })
             if (!friend) TextButton({ Link.friend(id) }, enabled = on && id !in Link.friendAsked) {
                 Text(if (id in Link.friendWaiting) "Accept friend" else if (id in Link.friendAsked) "Request sent" else "Add friend", color = Color.White)
             }

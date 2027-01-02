@@ -113,6 +113,14 @@ class Store(private val ctx: Context) {
     var ttl by mutableStateOf(p.getInt("ttl", 120)); private set
     val interests = mutableStateListOf<String>()
     val friends = mutableStateListOf<String>()
+    /** My own timer for one stranger's chat, in minutes; 0 keeps it for ever. Others follow [ttl]. */
+    val keep = mutableStateMapOf<String, Int>()
+    fun keepFor(id: String) = keep[id] ?: ttl
+    fun setKeep(id: String, minutes: Int) {
+        keep[id] = minutes
+        p.edit().putString("keep", JSONObject(keep.toMap()).toString()).apply()
+        purge()
+    }
     /** People whose requests and messages make no notification. */
     val silenced = mutableStateListOf<String>()
     fun silence(id: String, yes: Boolean) {
@@ -124,7 +132,8 @@ class Store(private val ctx: Context) {
         following.addAll(p.getStringSet("following", emptySet())!!)
         friends.addAll(p.getStringSet("friends", emptySet())!!)
         silenced.addAll(p.getStringSet("silenced", emptySet())!!)
-        interests.addAll(p.getStringSet("interests", setOf("Movies", "Music"))!!)
+        interests.addAll(p.getStringSet("interests", emptySet())!!)
+        runCatching { val o = JSONObject(p.getString("keep", "{}")!!); o.keys().forEach { keep[it] = o.getInt(it) } }
         // Older versions also listed the words of chat messages here; that list is cleared once.
         if (!p.getBoolean("notes2", false)) p.edit().remove("notes").remove("unread").putBoolean("notes2", true).apply()
         runCatching { val a = JSONArray(p.getString("notes", "[]")); for (i in 0 until a.length()) notes.add(a.getString(i)) }
@@ -181,12 +190,14 @@ class Store(private val ctx: Context) {
     }
     /** Stranger messages disappear after the chosen time. Friends' messages stay. */
     fun purge() {
-        val limit = System.currentTimeMillis() - ttl * 60_000L
+        val now = System.currentTimeMillis()
         var changed = false
         chats.keys.toList().forEach { k ->
             if (k in friends) return@forEach
             val old = chats[k] ?: return@forEach
-            val kept = old.filter { it.at >= limit }
+            val minutes = keepFor(k)
+            if (minutes == 0) return@forEach
+            val kept = old.filter { it.at >= now - minutes * 60_000L }
             if (kept.size != old.size) { chats[k] = kept; changed = true }
         }
         if (changed) saveChats()
@@ -214,7 +225,7 @@ class Store(private val ctx: Context) {
         loggedIn = true
     }
     fun setInterests(list: List<String>) {
-        interests.clear(); interests.addAll(list.distinct().take(8))
+        interests.clear(); interests.addAll(list.distinct().take(30))
         p.edit().putStringSet("interests", interests.toSet()).apply()
     }
     /** Forgets everything that belongs to one account. */
@@ -248,10 +259,10 @@ class Store(private val ctx: Context) {
     fun clearContent() {
         File(ctx.filesDir, "design.json").delete()
         posts.clear(); chats.clear(); stories.clear(); peers.clear(); comments.clear(); events.clear(); saved.clear()
-        following.clear(); friends.clear(); accepted.clear(); blocked.clear(); notes.clear(); silenced.clear()
+        following.clear(); friends.clear(); accepted.clear(); blocked.clear(); notes.clear(); silenced.clear(); keep.clear()
         plan = null; unread = 0; showNearby = false; card = CardStyle()
         val e = p.edit().putBoolean("samples", false)
-        listOf("posts", "chats", "stories", "peers", "comments", "events", "saved", "following", "friends", "accepted", "blocked", "notes", "silenced",
+        listOf("posts", "chats", "stories", "peers", "comments", "events", "saved", "following", "friends", "accepted", "blocked", "notes", "silenced", "keep",
             "unread", "card", "showNearby", "met", "metWith", "likers", "hidden", "gone").forEach { e.remove(it) }
         met = 0
         e.apply()

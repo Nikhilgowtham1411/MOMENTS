@@ -96,6 +96,8 @@ class SocialWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
         if (Cloud.on && !Link.inFront) {
             runCatching { Calls.check() }
             runCatching { Cloud.sync(); Cloud.refresh(); Cloud.beat() }
+            // My place is refreshed, so that people close by hear about me and I about them.
+            runCatching { Near.arrive(applicationContext) }
             runCatching { Near.look(applicationContext) }
         }
         Result.success()

@@ -174,7 +174,8 @@ object Cloud {
         prefs.edit().clear().putString("token", token).putLong("me", id).putLong("last", id).putLong("since", from).putString("user", who.getString("username")).putInt("v", 2).apply()
         var card = CardStyle(name = who.getString("name"))
         val tags = who.optString("tags")
-        if (tags.isNotEmpty()) store.setInterests(tags.split(",").map { it.trim() }.filter { it.isNotEmpty() })
+        // A new account starts with none; Random asks for at least one.
+        store.setInterests(tags.split(",").map { it.trim() }.filter { it.isNotEmpty() })
         card = card.copy(vibe = who.optString("vibe").ifEmpty { card.vibe })
         val colors = who.optString("c").split(",").mapNotNull { it.toLongOrNull() }
         if (colors.size == 3) card = card.copy(bgColors = colors)

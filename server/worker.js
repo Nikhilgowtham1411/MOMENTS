@@ -79,7 +79,7 @@ const api = {
   async profile(db, me, b) {
     const colors = str(b.c, 80), photo = mediaId(b.photo);
     await run(db, "UPDATE users SET name=?,interests=?,vibe=?,colors=?,photo=?,full=?,ttl=?,visible=?,seen=? WHERE id=?",
-      str(b.name, 24) || me.name, str(b.tags, 120), str(b.vibe, 80), /^[\d,]*$/.test(colors) ? colors : "", photo,
+      str(b.name, 24) || me.name, str(b.tags, 640), str(b.vibe, 80), /^[\d,]*$/.test(colors) ? colors : "", photo,
       b.full ? 1 : 0, Math.min(1440, Math.max(30, int(b.ttl ?? 120))), b.visible ? 1 : 0, Date.now(), me.id);
     // The previous profile photo is no longer needed.
     if (me.photo && me.photo !== photo) await run(db, "DELETE FROM media WHERE id=? AND uid=?", me.photo, me.id);
@@ -111,7 +111,7 @@ const api = {
 
   async search(db, me, b) {
     const word = str(b.q, 30).toLowerCase().replace(/[%_\\]/g, "");
-    const tags = (Array.isArray(b.tags) ? b.tags : []).slice(0, 8).map(t => str(t, 20).toLowerCase().replace(/[%_\\]/g, "")).filter(Boolean);
+    const tags = (Array.isArray(b.tags) ? b.tags : []).slice(0, 30).map(t => str(t, 20).toLowerCase().replace(/[%_\\]/g, "")).filter(Boolean);
     if (!word && !tags.length) return { people: [] };
     // Name search finds anyone; interest suggestions only include people who chose to be shown.
     const where = word ? "(username LIKE ?2 OR lower(name) LIKE ?2)" : "visible=1 AND (" + tags.map((_, i) => `lower(interests) LIKE ?${i + 2}`).join(" OR ") + ")";
