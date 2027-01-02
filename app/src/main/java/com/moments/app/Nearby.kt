@@ -36,6 +36,15 @@ import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlin.math.exp
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.foundation.interaction.MutableInteractionSource
 
 private val times = listOf(30, 60, 120, 360, 1440)
 fun ttlLabel(m: Int) = if (m == 0) "never" else if (m < 60) "$m min" else if (m <= 1440) "${m / 60} h" else "${m / 1440} days"
@@ -130,18 +139,87 @@ fun Nearby(store: Store, onActivity: () -> Unit, onPerson: (String) -> Unit, onC
     picked?.let { PersonDialog(store, it, onPerson, onChat) { picked = null } }
 }
 
-/** Two glowing pills to switch between people close by and people who like the same things. */
+/**
+ * The Near by / Random switch in Moments colours: a glowing blob springs to the chosen side with a
+ * burst of sparks. Radar rings pulse for Near by, lights circle for Random.
+ */
 @Composable
 private fun ModePills(mode: Int, pick: (Int) -> Unit) {
-    val pills = listOf("Near by" to listOf(Color(0xFF14246B), Color(0xFF2E5BD8), Color(0xFF6A2FA0)), "RANDOM" to listOf(Color(0xFFFF1F6B), Color(0xFFFF4D2E), Color(0xFFFFB000)))
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        pills.forEachIndexed { i, (label, colors) ->
-            val on = mode == i
-            val shape = RoundedCornerShape(18.dp)
-            Box(Modifier.weight(1f).height(54.dp).graphicsLayer { val s = if (on) 1f else 0.95f; scaleX = s; scaleY = s; alpha = if (on) 1f else 0.55f }
-                .clip(shape).background(Brush.horizontalGradient(colors)).border(if (on) 2.dp else 1.dp, Color.White.copy(alpha = if (on) 0.85f else 0.25f), shape)
-                .clickable { pick(i) }, contentAlignment = Alignment.Center) {
-                Text("✦ $label", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Black, letterSpacing = 0.5.sp)
+    // Both clocks are read only while drawing, so nothing is rebuilt on each frame.
+    val since = rememberClock(mode)
+    val time = rememberClock()
+    val haptic = LocalHapticFeedback.current
+    val shape = RoundedCornerShape(50)
+    Box(Modifier.fillMaxWidth().height(68.dp).clip(shape).background(Color(0xE61A0A22)).border(1.dp, Color(0x66FF9EC0), shape)) {
+        Canvas(Modifier.matchParentSize()) {
+            val t = since.value
+            val now = time.value
+            // Overshoots a little and settles.
+            val p = (1.0 - exp(-t / 120.0) * cos(t / 85.0)).toFloat()
+            val from = (1 - mode).toFloat()
+            val at = from + (mode - from) * p
+            val half = size.width / 2
+            val pad = 5.dp.toPx()
+            val stretch = (1f - (t / 450f).coerceIn(0f, 1f)) * half * 0.2f
+            val left = at * half + pad - stretch / 2
+            val wide = half - 2 * pad + stretch
+            val high = size.height - 2 * pad
+            val round = CornerRadius(high / 2)
+            val mid = size.height / 2
+            val cx = at * half + half / 2
+
+            // Little stars twinkle on the side that is not chosen.
+            val other = (1 - mode) * half
+            for (i in 0..6) {
+                val light = 0.5f + 0.5f * sin(now / 300f + i * 1.9f)
+                drawCircle(Color(0xFFFFC9A8).copy(alpha = 0.5f * light), (1f + light) * 1.2.dp.toPx(),
+                    Offset(other + half * (0.1f + 0.13f * i), size.height * (if (i % 2 == 0) 0.22f else 0.78f)))
+            }
+
+            val breathe = 0.5f + 0.5f * sin(now / 420f)
+            for (i in 3 downTo 1) {
+                val g = i * 2.5.dp.toPx() * (0.6f + 0.4f * breathe)
+                drawRoundRect(Color(0xFFFF6F91).copy(alpha = 0.13f), Offset(left - g, pad - g), Size(wide + 2 * g, high + 2 * g), CornerRadius(high / 2 + g))
+            }
+            drawRoundRect(Brush.linearGradient(listOf(Color(0xFFFFC9A8), Color(0xFFFF6F91), Color(0xFFB9A5E2)), Offset(left, 0f), Offset(left + wide, size.height)),
+                Offset(left, pad), Size(wide, high), round)
+
+            clipPath(Path().apply { addRoundRect(RoundRect(left, pad, left + wide, pad + high, round)) }) {
+                // A shine sweeps across.
+                val x = left - wide * 0.5f + (now % 2200) / 2200f * wide * 2f
+                drawLine(Color.White.copy(alpha = 0.35f), Offset(x, pad + high + 10f), Offset(x + high * 0.7f, pad - 10f), 14.dp.toPx())
+                if (mode == 0) for (k in 0..2) {
+                    val q = ((now + k * 600) % 1800) / 1800f
+                    drawCircle(Color.White.copy(alpha = 0.55f * (1f - q)), high * 0.2f + wide * 0.5f * q, Offset(cx, mid), style = Stroke(2.dp.toPx()))
+                }
+            }
+            if (mode == 1) for (i in 0..2) for (k in 0..5) {
+                val a = now / 520f + i * 2f * PI.toFloat() / 3f - k * 0.13f
+                drawCircle(Color.White.copy(alpha = 0.95f * (1f - k / 6f)), (3.6f - k * 0.45f).dp.toPx(),
+                    Offset(cx + cos(a) * wide * 0.42f, mid + sin(a) * high * 0.4f))
+            }
+
+            // Sparks fly when the blob lands.
+            if (t in 110..750) {
+                val q = (t - 110) / 640f
+                for (i in 0..13) {
+                    val a = i * 2f * PI.toFloat() / 14f
+                    drawCircle(Color(0xFFFFE3C2).copy(alpha = 1f - q), (1f - q) * 4.5.dp.toPx(),
+                        Offset(cx + cos(a) * (wide * 0.3f + q * wide * 0.45f), mid + sin(a) * (high * 0.2f + q * high * 0.6f)))
+                }
+            }
+        }
+        Row(Modifier.matchParentSize()) {
+            listOf("✈ Near by", "✦ Random").forEachIndexed { i, label ->
+                val on = mode == i
+                Box(Modifier.weight(1f).fillMaxHeight().clickable(remember { MutableInteractionSource() }, null) {
+                    if (!on) { haptic.performHapticFeedback(HapticFeedbackType.LongPress); pick(i) }
+                }, contentAlignment = Alignment.Center) {
+                    Text(label, Modifier.graphicsLayer {
+                        val s = if (on) 1.06f + 0.04f * sin(time.value / 300f) else 0.94f
+                        scaleX = s; scaleY = s
+                    }, color = if (on) Ink else Color(0xCCFFFFFF), fontSize = 19.sp, fontFamily = Serif, fontWeight = FontWeight.Black)
+                }
             }
         }
     }
