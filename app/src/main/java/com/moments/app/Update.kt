@@ -61,7 +61,7 @@ object Updates {
         val nm = ctx.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel("updates", "App updates", NotificationManager.IMPORTANCE_HIGH))
         val tap = PendingIntent.getActivity(ctx, 1, Jump.intent(ctx, "activity"), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        nm.notify(1, NotificationCompat.Builder(ctx, "updates").setSmallIcon(R.drawable.ic_note).setColor(0xFFFF6F91.toInt())
+        nm.notify("update", 0, NotificationCompat.Builder(ctx, "updates").setSmallIcon(R.drawable.ic_note).setColor(0xFFFF6F91.toInt())
             .setContentTitle("✦ New update available").setContentText("Update when you like. Tap to see.").setContentIntent(tap).setAutoCancel(true).build())
         seen.edit().putLong("told", r.code).apply()
     }

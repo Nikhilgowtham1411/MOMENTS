@@ -415,6 +415,17 @@ async function tries(env, key, max, window) {
   return r.n <= max;
 }
 const open = {
+  // Called by the build after a release: tells every phone once, even with Moments closed. The number is read from GitHub, not from the caller.
+  async released(env) {
+    const r = await fetch("https://github.com/Nikhilgowtham1411/MOMENTS/releases/latest", { redirect: "manual" });
+    const code = Number(((r.headers.get("location") || "").split("/tag/v0.1.")[1] || "")) || 0;
+    const row = await q(env, "SELECT n FROM rates WHERE k='released'").first();
+    if (!code || (row && row.n >= code)) return json({ sent: 0 });
+    await q(env, "INSERT OR REPLACE INTO rates(k,n,at) VALUES('released',?,?)", code, Date.now()).run();
+    const who = (await q(env, "SELECT DISTINCT uid FROM pushes LIMIT 20").all()).results;
+    for (const w of who) await push(env, w.uid, "update", { title: "✦ New update available", body: "Update when you like. Tap to see.", tag: "update", channel: "social", go: "activity" });
+    return json({ sent: who.length });
+  },
   async forgot(env, b, ip) {
     const no = error => json({ error }, 400), name = str(b.username, 20).toLowerCase(), code = str(b.code, 6), pass = str(b.pass, 64);
     if (!env.OTP_URL || !env.OTP_SECRET) return no("Password reset is not available yet");

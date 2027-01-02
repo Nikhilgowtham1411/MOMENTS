@@ -52,8 +52,11 @@ fun NotifyCheck(onlyProblems: Boolean = false) {
             TextButton({ settings(ctx, Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)) }) { Text("Turn on", color = Pop) }
         }
         if (!battery) {
-            Text("Battery saving can hold back notifications while Moments is closed. Set Moments to unrestricted.", color = Dim, fontSize = 13.sp)
-            TextButton({ settings(ctx, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}"))) }) { Text("Open battery settings", color = Pop) }
+            Text("Your phone stops Moments to save battery, so notifications come late. Tap Allow. On OnePlus, Oppo and Realme also turn on Auto launch in the app's settings.", color = Dim, fontSize = 13.sp)
+            Row {
+                TextButton({ settings(ctx, Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${ctx.packageName}"))) }) { Text("Allow", color = Pop) }
+                TextButton({ settings(ctx, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}"))) }) { Text("App settings", color = Pop) }
+            }
         }
         if (Cloud.on && !onlyProblems) TextButton({
             result = "Sending…"

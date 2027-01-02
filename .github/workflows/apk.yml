@@ -46,6 +46,8 @@ jobs:
         run: |
           cp app/build/outputs/apk/release/app-release.apk Moments.apk
           gh release create "v0.1.${GITHUB_RUN_NUMBER}" Moments.apk --title "Moments 0.1.${GITHUB_RUN_NUMBER}" --notes "${{ github.event.head_commit.message && 'New update' || 'New update' }}" --latest
+      - name: Tell phones about the update
+        run: sleep 20; curl -sS -X POST https://moments-extra.maraiah-studio.workers.dev/released -d '{}' || true
       # The team app has its own fixed address and is never the "latest" release, which the main app updates from.
       - name: Release team app
         env:
