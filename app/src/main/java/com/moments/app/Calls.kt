@@ -99,7 +99,6 @@ object Calls {
     private fun notifyRing(c: CallInfo) {
         if (!::app.isInitialized) return
         if (Build.VERSION.SDK_INT >= 33 && app.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
-        val manager = app.getSystemService(NotificationManager::class.java)
         Notes.channels(app)
         val manager = app.getSystemService(NotificationManager::class.java)
         val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
