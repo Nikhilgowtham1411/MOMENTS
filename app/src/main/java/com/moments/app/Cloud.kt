@@ -480,8 +480,11 @@ object Cloud {
     /** Only accepted people see my posts, moments and card. Remembered for the nearby links too. */
     var isPrivate by mutableStateOf(false); private set
     suspend fun privacy(on: Boolean? = null) {
-        if (on == null) isPrivate = prefs.getBoolean("private", false)
-        val now = ext("privacy", JSONObject().apply { if (on != null) put("on", on) }).optBoolean("on")
+        val before = prefs.getBoolean("private", false)
+        // The switch moves at once, and moves back if the server could not be told.
+        isPrivate = on ?: before
+        val now = try { ext("privacy", JSONObject().apply { if (on != null) put("on", on) }).optBoolean("on") }
+        catch (e: Exception) { isPrivate = before; throw e }
         isPrivate = now
         prefs.edit().putBoolean("private", now).apply()
     }
@@ -535,10 +538,13 @@ object Cloud {
 
     fun badge(id: String): Mark? = badges[if (id.isEmpty()) me else num(id)]
 
-    suspend fun loadBadge(id: String) {
+    private val asked = HashMap<Long, Long>()
+    suspend fun loadBadge(id: String, again: Boolean = false) {
         if (!on || id.isNotEmpty() && !isCloud(id)) return
         val n = if (id.isEmpty()) me else num(id)
-        if (n in badges || !wanted.add(n)) return
+        // Asked again after a minute, as someone may have turned private or been accepted since.
+        if (!again && n in badges && System.currentTimeMillis() - (asked[n] ?: 0L) < 60_000 || !wanted.add(n)) return
+        asked[n] = System.currentTimeMillis()
         try {
             val o = ext("badges", JSONObject().put("ids", JSONArray().put(n))).optJSONObject("$n") ?: return
             badges[n] = Mark(o.getString("username"), o.optBoolean("woman"), o.optInt("state"), o.optBoolean("locked"))
@@ -682,8 +688,7 @@ object Cloud {
             prefs.edit().putLong(mark, last).apply()
         }
         if (open != null || arrived.isNotEmpty() || pushed) {
-            val list = ext("receipts").getJSONArray("receipts")
-            for (i in 0 until list.length()) list.getJSONObject(i).let { store.receipt("c_${it.getLong("id")}", it.getLong("delivered"), it.getLong("seen")) }
+            readReceipts()
             pushed = false
         }
     }
@@ -748,6 +753,11 @@ object Cloud {
             store.setComments(k, v)
         }
         val stories = reply.getJSONArray("stories")
+        // Moments that are gone, or no longer mine to see, leave this phone too.
+        if (stories.length() < 20) {
+            val still = List(stories.length()) { stories.getJSONObject(it).let { o -> "c_${o.getLong("uid")}:${o.getLong("cid")}" } }.toSet()
+            store.stories.filter { !it.mine && isCloud(it.authorId) && "${it.authorId}:${it.id}" !in still }.forEach { store.removeStory(it) }
+        }
         val more = HashMap<String, JSONObject>()
         if (stories.length() > 0) runCatching {
             val x = ext("stories").getJSONArray("stories")
@@ -774,14 +784,36 @@ object Cloud {
         }
     }
 
+    suspend fun got() { if (on) ext("got") }
+
+    suspend fun readReceipts() {
+        if (!on) return
+        val list = ext("receipts").getJSONArray("receipts")
+        for (i in 0 until list.length()) list.getJSONObject(i).let { store.receipt("c_${it.getLong("id")}", it.getLong("delivered"), it.getLong("seen")) }
+    }
+
+    /** A chat just opened, or something new landed in it: "seen" goes out without waiting for the next round. */
+    fun look(id: String) {
+        if (!isCloud(id)) return
+        go {
+            if (Link.reading != id || !Link.inFront) return@go
+            val last = store.chats[id]?.filter { !it.mine }?.maxOfOrNull { it.at }
+            if (last != null && last > prefs.getLong("seen_$id", 0L)) {
+                ext("receipt", JSONObject().put("from", num(id)).put("delivered", last).put("seen", last))
+                prefs.edit().putLong("seen_$id", last).apply()
+            }
+            readReceipts()
+        }
+    }
+
     /** Runs while the app is on screen. */
     suspend fun keepUp() {
         var tick = 0
         while (true) {
             if (on && Link.inFront) {
                 try {
-                    sync()
                     Calls.check()
+                    sync()
                     if (tick % 10 == 5) Near.look(app)
                     if (tick % 4 == 0 || Link.reading == null && tick % 3 == 0) refresh()
                 } catch (e: CancellationException) { throw e }
@@ -789,7 +821,9 @@ object Cloud {
                 catch (e: Exception) { problem = e.message ?: "Something went wrong" }
                 tick++
             }
-            delay(if (Link.reading?.let(::isCloud) == true) 2_000 else 6_000)
+            // Opening a chat cuts a long wait short.
+            var waited = 0
+            do { delay(250); waited += 250 } while (waited < if (Link.reading?.let(::isCloud) == true) 1_500 else 5_000)
         }
     }
 }

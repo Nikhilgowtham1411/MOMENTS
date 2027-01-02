@@ -124,7 +124,7 @@ fun ChatThread(store: Store, id: String, onBack: () -> Unit, onPerson: () -> Uni
     val on = Link.reachable(id)
     val remote = Cloud.isCloud(id)
     DisposableEffect(id) { Link.reading = id; onDispose { Link.reading = null } }
-    LaunchedEffect(id, msgs.size) { if (!remote) Link.saw(id) }
+    LaunchedEffect(id, msgs.size) { if (remote) Cloud.look(id) else Link.saw(id) }
     LaunchedEffect(id) { while (true) { store.purge(); delay(30_000) } }
     LaunchedEffect(msgs.size) { if (msgs.isNotEmpty()) list.animateScrollToItem(msgs.size - 1) }
     var shots by remember { mutableStateOf(0) }

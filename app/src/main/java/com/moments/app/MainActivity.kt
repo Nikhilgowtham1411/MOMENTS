@@ -39,8 +39,6 @@ class MainActivity : ComponentActivity() {
         val bars = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         enableEdgeToEdge(bars, bars)
         val store = Shared.store(applicationContext)
-        // No screenshots or screen recordings of people's posts, cards and chats.
-        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         Notes.channels(applicationContext)
         Notes.schedule(applicationContext)
         getSystemService(android.app.NotificationManager::class.java).deleteNotificationChannel("pulse")

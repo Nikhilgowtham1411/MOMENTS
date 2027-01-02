@@ -23,7 +23,12 @@ class Push : FirebaseMessagingService() {
                     "call" -> runCatching { Calls.check() }
                     "feed" -> runCatching { Cloud.refresh() }
                     "near" -> runCatching { Near.look(applicationContext) }
-                    else -> runCatching { Cloud.pushed = true; Cloud.sync() }
+                    "seen" -> runCatching { Cloud.readReceipts() }
+                    else -> {
+                        // The sender hears "delivered" first; opening the message comes after.
+                        runCatching { Cloud.got() }
+                        runCatching { Cloud.pushed = true; Cloud.sync() }
+                    }
                 }
             }
         }

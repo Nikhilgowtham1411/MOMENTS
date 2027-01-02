@@ -95,7 +95,9 @@ private fun DeleteAccount(store: Store) {
 @Composable
 fun PersonCard(store: Store, name: String, onBack: () -> Unit, onChat: (String) -> Unit) {
     val known = store.peers[name]?.takeIf { it.id !in store.blocked }
-    val s = known?.takeIf { it.openCard || it.id in store.friends }
+    LaunchedEffect(name) { runCatching { Cloud.loadBadge(name, again = true) } }
+    val locked = known != null && Cloud.badge(name)?.locked == true
+    val s = known?.takeIf { !locked && (it.openCard || it.id in store.friends) }
     Column(Modifier.fillMaxSize()) {
         if (known != null) Box(Modifier.padding(horizontal = 16.dp)) { Tag(known.id) }
         TopBar("Moments ID", onBack) {
@@ -111,7 +113,7 @@ fun PersonCard(store: Store, name: String, onBack: () -> Unit, onChat: (String) 
             Avatar(known.card, 96)
             Text(known.name, color = Color.White, fontSize = 20.sp)
             Text(known.interests.joinToString(" • "), color = Dim)
-            Text("Full card opens after you become friends.", color = Dim)
+            Text(if (locked) "🔒 Private account\nSay hi. Once they accept, you can see their posts and moments." else "Full card opens after you become friends.", color = Dim, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         }
         else if (s == null) Text("This card is not available.", Modifier.padding(16.dp), color = Dim)
         else Box(Modifier.weight(1f)) { PeerCard(store, s) }

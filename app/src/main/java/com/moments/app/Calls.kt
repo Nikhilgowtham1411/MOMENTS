@@ -29,6 +29,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -78,6 +81,8 @@ object Calls {
         if (call in refused || "c_$from" in store.blocked || "c_$from" in store.silenced) return
         val info = CallInfo(from, r.getString("name"), call, r.getBoolean("video"), false)
         ringing = info
+        // Fetched while it rings, so that picking up is quicker.
+        if (told != call) CoroutineScope(Dispatchers.Main).launch { runCatching { Cloud.ice() } }
         if (told != call) {
             told = call
             if (!Link.inFront) notifyRing(info)
@@ -95,23 +100,23 @@ object Calls {
         if (!::app.isInitialized) return
         if (Build.VERSION.SDK_INT >= 33 && app.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         val manager = app.getSystemService(NotificationManager::class.java)
-        val channel = NotificationChannel("calls", "Calls", NotificationManager.IMPORTANCE_HIGH)
-        channel.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE), AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).build())
-        channel.enableVibration(true)
-        manager.createNotificationChannel(channel)
+        Notes.channels(app)
+        val manager = app.getSystemService(NotificationManager::class.java)
         val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         val tap = PendingIntent.getActivity(app, 1, Jump.intent(app, ""), flags)
         val yes = PendingIntent.getActivity(app, 3, Jump.intent(app, "").putExtra("answer", true), flags)
         val no = PendingIntent.getBroadcast(app, 4, Intent(app, CallNo::class.java), flags)
-        val n = NotificationCompat.Builder(app, "calls").setSmallIcon(R.drawable.ic_note).setContentTitle("${c.name} is calling")
+        val n = NotificationCompat.Builder(app, "calls2").setSmallIcon(R.drawable.ic_note).setContentTitle("📞 ${c.name} is calling")
             .setContentText(if (c.video) "Video call • tap to answer" else "Voice call • tap to answer").setCategory(NotificationCompat.CATEGORY_CALL)
+            .setPriority(NotificationCompat.PRIORITY_MAX).setFullScreenIntent(tap, true)
             .setContentIntent(tap).setAutoCancel(true).setTimeoutAfter(30_000).setColor(0xFFFF6F91.toInt())
-            .addAction(0, "✓ Accept", yes).addAction(0, "✕ Decline", no).build()
+            .addAction(0, "♥ Pick up", yes).addAction(0, "✕ Not now", no).build()
         n.flags = n.flags or android.app.Notification.FLAG_INSISTENT
-        manager.notify(2, n)
+        // The same name the server uses, so this replaces the plainer line the phone already drew.
+        manager.notify("call", 0, n)
     }
 
-    fun quiet() { if (::app.isInitialized) app.getSystemService(NotificationManager::class.java).cancel(2) }
+    fun quiet() { if (::app.isInitialized) app.getSystemService(NotificationManager::class.java).cancel("call", 0) }
 
     fun decline() {
         val c = ringing ?: return
@@ -132,6 +137,20 @@ private fun needed(video: Boolean) = if (video) arrayOf(Manifest.permission.RECO
 fun CallLayer() {
     val ctx = LocalContext.current
     LaunchedEffect(Unit) { Calls.attach(ctx) }
+    // "Pick up" pressed before the app knew who was calling: find out right away.
+    LaunchedEffect(Jump.answer) {
+        if (Jump.answer && Calls.ringing == null) {
+            runCatching { Calls.check() }
+            if (Calls.ringing == null) Jump.answer = false
+        }
+    }
+    // A call may show over the lock screen; nothing else in the app does.
+    val calling = Calls.ringing != null || Calls.active != null
+    LaunchedEffect(calling) {
+        var c: Context? = ctx
+        while (c is android.content.ContextWrapper && c !is android.app.Activity) c = c.baseContext
+        if (Build.VERSION.SDK_INT >= 27) (c as? android.app.Activity)?.let { it.setShowWhenLocked(calling); it.setTurnScreenOn(calling) }
+    }
     Calls.ringing?.let { c ->
         val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
             if (r.values.all { it }) { Calls.ringing = null; Calls.quiet(); Calls.active = c } else Calls.decline()
@@ -170,8 +189,8 @@ private fun Incoming(c: CallInfo, accept: () -> Unit, decline: () -> Unit) {
             }
             Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Spacer(Modifier.height(20.dp))
-                Text(if (c.video) "INCOMING VIDEO CALL" else "INCOMING VOICE CALL", Modifier.graphicsLayer { alpha = 0.55f + 0.45f * abs(sin(time.value / 350f)) },
-                    color = Color(0xFFFFC9A8), fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 4.sp)
+                Text("✦ MOMENTS CALL", Modifier.graphicsLayer { alpha = 0.55f + 0.45f * abs(sin(time.value / 350f)) },
+                    color = Color(0xFFFFC9A8), fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 4.sp)
                 Spacer(Modifier.height(10.dp))
                 // The name drops in one letter at a time.
                 Row {
@@ -183,6 +202,10 @@ private fun Incoming(c: CallInfo, accept: () -> Unit, decline: () -> Unit) {
                         }, color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Bold)
                     }
                 }
+                Spacer(Modifier.height(8.dp))
+                Text(if (c.video) "wants to see you 🎥" else "wants to hear your voice 🎧", Modifier.clip(RoundedCornerShape(50))
+                    .background(Brush.horizontalGradient(listOf(Color(0x3DFFC9A8), Color(0x4DFF6F91), Color(0x3D9A5CFF)))).padding(horizontal = 18.dp, vertical = 7.dp),
+                    color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     Canvas(Modifier.fillMaxSize()) {
                         val s = time.value / 1000f
@@ -191,11 +214,15 @@ private fun Incoming(c: CallInfo, accept: () -> Unit, decline: () -> Unit) {
                             val f = (s / 1.8f + i / 4f) % 1f
                             drawCircle(Color(0xFFFF6F91).copy(alpha = (1f - f) * 0.6f), r + f * 120.dp.toPx(), style = Stroke(5.dp.toPx() * (1f - f) + 1f))
                         }
-                        for (i in 0 until 60) {
-                            val a = i / 60f * 2f * PI.toFloat() + s * 0.3f
-                            val v = 0.25f + 0.25f * sin(s * 6f + i * 0.5f) + 0.2f * abs(sin(s * 3f + i * 1.7f))
-                            val d = Offset(cos(a), sin(a))
-                            drawLine(Color.hsv((330f + i * 1.2f) % 360f, 0.6f, 1f), center + d * (r + 10.dp.toPx()), center + d * (r + 14.dp.toPx() + v * 40.dp.toPx()), 4.dp.toPx(), StrokeCap.Round)
+                        for ((k, color, turn) in listOf(Triple(38f, Color(0x739A5CFF), -0.9f), Triple(25f, Color(0x99FF6F91), 0.7f), Triple(13f, Color(0xD9FFC9A8), 1.4f))) {
+                            val petal = Path()
+                            for (i in 0..90) {
+                                val a = i / 90f * 2f * PI.toFloat()
+                                val d = r + k.dp.toPx() * (0.7f + 0.3f * sin(a * 6f + s * turn * 4f))
+                                val point = center + Offset(cos(a), sin(a)) * d
+                                if (i == 0) petal.moveTo(point.x, point.y) else petal.lineTo(point.x, point.y)
+                            }
+                            drawPath(petal, color)
                         }
                         rotate(s * 170f) { drawCircle(Brush.sweepGradient(listOf(Color(0xFFFFD45A), Color(0xFFFF6F91), Color(0xFF9A5CFF), Color(0xFFFFD45A))), r, style = Stroke(9.dp.toPx())) }
                         fun at(q: Float) = center + Offset(cos(q) * minOf(size.width * 0.42f, 165.dp.toPx()), sin(q) * 66.dp.toPx() + cos(q) * 48.dp.toPx())
@@ -227,27 +254,24 @@ private fun Incoming(c: CallInfo, accept: () -> Unit, decline: () -> Unit) {
                         Text(c.name.take(1).uppercase(), color = Color(0xFF2A0F14), fontSize = 56.sp, fontWeight = FontWeight.Bold)
                     }
                 }
-                Row(Modifier.fillMaxWidth().padding(bottom = 20.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    Waves(time, Color(0xFFE8455F)) { Round("✕", "Decline", Color(0xFFE8455F), Modifier, decline) }
-                    // The accept button keeps hopping.
-                    Waves(time, Color(0xFF2FBF71)) { Round("✓", "Accept", Color(0xFF2FBF71), Modifier.graphicsLayer { translationY = -abs(sin(time.value / 220f)) * 14.dp.toPx() }, accept) }
+                Row(Modifier.fillMaxWidth().padding(bottom = 24.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f).height(66.dp).clip(RoundedCornerShape(50)).background(Color(0x2EFFFFFF)).border(1.dp, Color(0x55FF9EC0), RoundedCornerShape(50))
+                        .clickable(onClick = decline), contentAlignment = Alignment.Center) {
+                        Text("✕  Not now", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                    }
+                    // Pick up keeps beating, with a shine running across it.
+                    Box(Modifier.weight(1.4f).height(66.dp).graphicsLayer { val k = 1f + 0.06f * abs(sin(time.value / 260f)); scaleX = k; scaleY = k }
+                        .clip(RoundedCornerShape(50)).background(Brush.horizontalGradient(listOf(Color(0xFFFFC9A8), Color(0xFFFF6F91), Color(0xFFB07CFF))))
+                        .drawWithContent {
+                            drawContent()
+                            val x = (time.value % 1600) / 1600f * size.width * 2f - size.width * 0.5f
+                            drawRect(Brush.linearGradient(listOf(Color.Transparent, Color(0x8CFFFFFF), Color.Transparent), Offset(x, 0f), Offset(x + size.width * 0.25f, size.height)))
+                        }.clickable(onClick = accept), contentAlignment = Alignment.Center) {
+                        Text("♥  Pick up", color = Color(0xFF2A0F14), fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                    }
                 }
             }
         }
-    }
-}
-
-/** Rings spreading out from a button. */
-@Composable
-private fun Waves(time: State<Long>, color: Color, button: @Composable () -> Unit) {
-    Box(contentAlignment = Alignment.TopCenter) {
-        Canvas(Modifier.size(width = 120.dp, height = 76.dp)) {
-            for (i in 0..2) {
-                val f = (time.value / 1400f + i / 3f) % 1f
-                drawCircle(color.copy(alpha = (1f - f) * 0.55f), 38.dp.toPx() + f * 34.dp.toPx(), style = Stroke(3.dp.toPx()))
-            }
-        }
-        button()
     }
 }
 
@@ -270,6 +294,8 @@ private fun CallScreen(c: CallInfo) {
     var ice by remember(c.id) { mutableStateOf<String?>(null) }
     var web by remember { mutableStateOf<WebView?>(null) }
     var ready by remember(c.id) { mutableStateOf(false) }
+    // The page has its own End button; this screen's is only for when the page never appears.
+    var drawn by remember(c.id) { mutableStateOf(false) }
     val audio = remember { ctx.getSystemService(AudioManager::class.java) }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
         if (r.values.all { it }) allowed = true else Calls.active = null
@@ -338,6 +364,7 @@ private fun CallScreen(c: CallInfo) {
                         @JavascriptInterface fun ice(): String = servers
                         @JavascriptInterface fun name(): String = c.name
                         @JavascriptInterface fun ready() { post { ready = true } }
+                        @JavascriptInterface fun up() { post { drawn = true } }
                         @JavascriptInterface fun signal(type: String, data: String) {
                             scope.launch { runCatching { Cloud.signal(c.peer, c.id, type, c.video, data) }.onFailure { end(false) } }
                         }
@@ -349,8 +376,10 @@ private fun CallScreen(c: CallInfo) {
                 }
             })
             }
-            Round("✕", "End call", Color(0xFFE8455F), Modifier) { end(true) }
-            Spacer(Modifier.height(20.dp))
+            if (!drawn) {
+                Round("✕", "End call", Color(0xFFE8455F), Modifier) { end(true) }
+                Spacer(Modifier.height(20.dp))
+            }
             }
         }
     }

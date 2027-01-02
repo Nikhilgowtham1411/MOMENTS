@@ -54,6 +54,14 @@ object Notes {
     fun channels(ctx: Context) {
         val manager = ctx.getSystemService(NotificationManager::class.java)
         kinds.forEach { (id, label) -> manager.createNotificationChannel(NotificationChannel(id, label, NotificationManager.IMPORTANCE_HIGH)) }
+        // Calls ring with the phone's ringtone, also when the phone draws the line itself while Moments is closed.
+        manager.deleteNotificationChannel("calls")
+        manager.createNotificationChannel(NotificationChannel("calls2", "Calls", NotificationManager.IMPORTANCE_HIGH).apply {
+            setSound(android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_RINGTONE),
+                android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION_RINGTONE).build())
+            enableVibration(true)
+            vibrationPattern = longArrayOf(0, 900, 600, 900, 600, 900)
+        })
     }
 
     /** The same names the server uses, so the app's line replaces the one the phone already drew. */

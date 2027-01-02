@@ -1,91 +1,131 @@
-<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <style>
-*{margin:0;padding:0;box-sizing:border-box}html,body{height:100%;background:#14060f;color:#fff;font-family:sans-serif;overflow:hidden}
-video{position:absolute;object-fit:cover}
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none}
+html,body{height:100%;background:#14060f;color:#fff;font-family:sans-serif;overflow:hidden}
 #sky,#fx{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
-#fx{z-index:1}
-#remote{inset:0;width:100%;height:100%}
-#local{right:14px;top:96px;width:110px;height:160px;border-radius:22px;border:2px solid #ff9ec0;box-shadow:0 0 22px rgba(255,111,145,.7);transform:scaleX(-1);z-index:2}
-#who{position:absolute;top:22px;left:0;right:0;text-align:center;z-index:3;text-shadow:0 1px 10px #000}
-#who b{font-size:28px;display:block;letter-spacing:.5px}
-#who b i{font-style:normal;display:inline-block;animation:drop .6s cubic-bezier(.2,1.8,.4,1) both;white-space:pre}
-#who span{display:inline-block;margin-top:6px;font-size:14px;padding:4px 14px;border-radius:99px;background:rgba(255,255,255,.12)}
-@keyframes drop{from{opacity:0;transform:translateY(-28px) scale(1.6)}to{opacity:1;transform:none}}
-#bar{position:absolute;bottom:14px;left:0;right:0;display:flex;justify-content:center;gap:16px;z-index:3}
-button{width:66px;height:66px;border-radius:50%;border:1px solid rgba(255,255,255,.28);background:rgba(60,20,66,.75);color:#fff;font-size:12px;animation:up .5s cubic-bezier(.2,1.6,.4,1) both;transition:transform .12s}
-button:nth-child(2){animation-delay:.08s}button:nth-child(3){animation-delay:.16s}button:nth-child(4){animation-delay:.24s}
-button:active{transform:scale(.85)}
-@keyframes up{from{opacity:0;transform:translateY(60px)}to{opacity:1;transform:none}}
-button.off{background:#fff;color:#2a0f14;box-shadow:0 0 20px rgba(255,255,255,.6)}#end{display:none}
+video{position:absolute;object-fit:cover;background:transparent}
+#remote{inset:0;width:100%;height:100%;opacity:0;transition:opacity .6s}
+.live.vid #remote{opacity:1}
+/* My own picture fills the screen while it rings, then flies into the corner. */
+#frame{position:absolute;top:0;right:0;width:100%;height:100%;border-radius:0;padding:0;overflow:hidden;z-index:2;transition:all .7s cubic-bezier(.3,1.35,.4,1);display:none}
+#local{position:static;width:100%;height:100%;display:block;transform:scaleX(-1)}
+.vid #frame{display:block}
+.live #frame{top:132px;right:14px;width:112px;height:164px;border-radius:26px;padding:3px;transform:rotate(3deg);box-shadow:0 10px 30px rgba(255,111,145,.55);
+  background:linear-gradient(135deg,#ffd45a,#ff6f91,#9a5cff)}
+.live #local{border-radius:23px}
+#shade{position:absolute;inset:0;z-index:3;pointer-events:none;background:linear-gradient(rgba(20,6,15,.85),rgba(20,6,15,0) 30%,rgba(20,6,15,0) 62%,rgba(20,6,15,.9))}
+#fx{z-index:4}
+#who{position:absolute;top:20px;left:0;right:0;text-align:center;z-index:5;text-shadow:0 2px 12px #000;transition:transform .45s,opacity .45s}
+#tag{display:inline-block;font-size:11px;font-weight:bold;letter-spacing:4px;color:#ffc9a8}
+#who b{font-size:32px;display:block;margin-top:8px}
+#who b i{font-style:normal;display:inline-block;animation:drop .65s cubic-bezier(.2,1.8,.4,1) both;white-space:pre}
+#state{display:inline-flex;align-items:center;gap:8px;margin-top:8px;font-size:14px;font-weight:bold;padding:7px 18px;border-radius:99px;background:linear-gradient(90deg,rgba(255,201,168,.24),rgba(255,111,145,.3),rgba(154,92,255,.24));border:1px solid rgba(255,255,255,.22)}
+#state em{width:8px;height:8px;border-radius:50%;background:#ffd45a;animation:blink 1s infinite}
+.live #state em{background:#5be38b}
+@keyframes blink{50%{opacity:.25;transform:scale(.7)}}
+@keyframes drop{from{opacity:0;transform:translateY(-30px) scale(1.7) rotate(-14deg)}to{opacity:1;transform:none}}
+#dock{position:absolute;left:10px;right:10px;bottom:14px;z-index:5;display:flex;justify-content:space-around;align-items:flex-start;padding:16px 4px 12px;border-radius:34px;
+  background:rgba(48,14,50,.62);border:1px solid rgba(255,255,255,.18);box-shadow:0 12px 40px rgba(0,0,0,.45);animation:rise .6s cubic-bezier(.2,1.5,.4,1) both;transition:transform .45s,opacity .45s}
+@keyframes rise{from{opacity:0;transform:translateY(120px)}to{opacity:1;transform:none}}
+button{background:none;border:0;color:#fff;font-size:11px;display:flex;flex-direction:column;align-items:center;gap:6px;width:62px;animation:pop .5s cubic-bezier(.2,1.8,.4,1) both;transition:transform .12s}
+button:nth-child(2){animation-delay:.07s}button:nth-child(3){animation-delay:.14s}button:nth-child(4){animation-delay:.21s}button:nth-child(5){animation-delay:.28s}button:nth-child(6){animation-delay:.35s}
+@keyframes pop{from{opacity:0;transform:scale(.2)}to{opacity:1;transform:none}}
+button:active{transform:scale(.84)}
+button span{width:52px;height:52px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,.13);border:1px solid rgba(255,255,255,.2);transition:background .25s,box-shadow .25s}
+button.off span{background:linear-gradient(135deg,#ffc9a8,#ff6f91);color:#2a0f14;box-shadow:0 0 22px rgba(255,111,145,.85)}
+#end span{background:linear-gradient(135deg,#ff6f91,#e8294f);box-shadow:0 0 24px rgba(232,69,95,.8)}
+svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#end svg{transform:rotate(135deg);fill:#fff;stroke:none}
+.calm #who{opacity:0;transform:translateY(-40px)}
+.calm #dock{opacity:0;transform:translateY(130px);pointer-events:none}
+.calm #frame{top:24px}
 </style></head><body>
 <canvas id="sky"></canvas>
-<video id="remote" autoplay playsinline></video><video id="local" autoplay playsinline muted></video>
+<video id="remote" autoplay playsinline></video>
+<div id="frame"><video id="local" autoplay playsinline muted></video></div>
+<div id="shade"></div>
 <canvas id="fx"></canvas>
-<div id="who"><b id="name"></b><span id="state">Connecting…</span></div>
-<div id="bar"><button id="mute">Mute</button><button id="spk">Speaker</button><button id="cam">Camera</button><button id="flip">Flip</button><button id="end">End</button></div>
+<div id="who"><span id="tag">✦ MOMENTS CALL</span><b id="name"></b><div id="state"><em></em><span id="says">Getting ready…</span></div></div>
+<div id="dock">
+<button id="mute"><span><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></span>Mute</button>
+<button id="spk"><span><svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4zM17 9a4 4 0 0 1 0 6M19.5 6.5a8 8 0 0 1 0 11"/></svg></span>Speaker</button>
+<button id="end"><span><svg viewBox="0 0 24 24"><path d="M6.6 10.8c1.4 2.8 3.8 5.1 6.6 6.6l2.2-2.2c.3-.3.7-.4 1-.2 1.1.4 2.3.6 3.6.6.6 0 1 .4 1 1V20c0 .6-.4 1-1 1C10.600 21 3 13.4 3 4c0-.6.4-1 1-1h3.500c.6 0 1 .4 1 1 0 1.3.2 2.500.6 3.600.1.3 0 .7-.2 1z"/></svg></span>End</button>
+<button id="love"><span><svg viewBox="0 0 24 24"><path d="M12 20s-8-4.900-8-10.500A4.500 4.500 0 0 1 12 7a4.500 4.500 0 0 1 8 2.500C20 15.100 12 20 12 20z"/></svg></span>Love</button>
+<button id="cam"><span><svg viewBox="0 0 24 24"><rect x="3" y="7" width="12" height="10" rx="3"/><path d="M15 11l6-3v8l-6-3"/></svg></span>Camera</button>
+<button id="flip"><span><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 0 1 14-5l2 2M20 4v5h-5M20 12a8 8 0 0 1-14 5l-2-2M4 20v-5h5"/></svg></span>Flip</button>
+</div>
 <script>
 const Q=new URLSearchParams(location.search),video=Q.get('video')==='1',caller=Q.get('caller')==='1';
-const $=id=>document.getElementById(id);
-[...(Call.name()||'?')].forEach((c,n)=>{const i=document.createElement('i');i.textContent=c;i.style.animationDelay=(n*.06)+'s';$('name').appendChild(i)});
+const $=id=>document.getElementById(id),body=document.body;
+if(video)body.classList.add('vid');
+const who=Call.name()||'?',first=[...who][0].toUpperCase();
+[...who].slice(0,18).forEach((c,n)=>{const i=document.createElement('i');i.textContent=c;i.style.animationDelay=(n*.06)+'s';$('name').appendChild(i)});
+Call.up&&Call.up();
+const state=t=>$('says').textContent=t;
 
 let live=false,burst=0,levels=null,analyser=null;
 function listen(){
   try{const ac=new AudioContext(),src=ac.createMediaStreamSource($('remote').srcObject);analyser=ac.createAnalyser();analyser.fftSize=128;src.connect(analyser);levels=new Uint8Array(analyser.frequencyBinCount);ac.resume()}catch(e){}
 }
-const sky=$('sky').getContext('2d'),fx=$('fx').getContext('2d'),first=((Call.name()||'?')[0]).toUpperCase();
-const sparks=Array.from({length:46},(_,i)=>({x:Math.random(),y:Math.random(),v:.02+Math.random()*.06,r:1+Math.random()*3,c:['#ffd45a','#ff9ec0','#ffffff','#b99cff'][i%4],p:Math.random()*6}));
-let W=0,H=0;
+const sky=$('sky').getContext('2d'),fx=$('fx').getContext('2d');
+const tones=['#ffd45a','#ff9ec0','#ffffff','#b99cff'];
+const sparks=Array.from({length:40},(_,i)=>({x:Math.random(),y:Math.random(),v:.02+Math.random()*.06,r:1+Math.random()*2.5,c:tones[i%4],p:Math.random()*6}));
+let W=0,H=0,hearts=[];
 function size(){const d=devicePixelRatio||1;W=innerWidth;H=innerHeight;for(const c of [sky,fx]){c.canvas.width=W*d;c.canvas.height=H*d;c.setTransform(d,0,0,d,0,0)}}
 addEventListener('resize',size);size();
 function glow(c,x,y,r,col){const g=c.createRadialGradient(x,y,0,x,y,r);g.addColorStop(0,col);g.addColorStop(1,'rgba(0,0,0,0)');c.fillStyle=g;c.beginPath();c.arc(x,y,r,0,7);c.fill()}
-function rocket(c,x,y,a,w){c.save();c.translate(x,y);c.rotate(a);c.fillStyle='#fff';c.beginPath();c.moveTo(w/2,0);c.lineTo(-w/2,-w*.34);c.lineTo(-w*.22,0);c.fill();c.fillStyle='#ffc9d8';c.beginPath();c.moveTo(w/2,0);c.lineTo(-w/2,w*.34);c.lineTo(-w*.22,0);c.fill();c.restore()}
+function heart(c,x,y,r,col){c.fillStyle=col;c.beginPath();c.moveTo(x,y+r);c.bezierCurveTo(x-r*1.6,y-r*.1,x-r*.7,y-r*1.4,x,y-r*.45);c.bezierCurveTo(x+r*.7,y-r*1.4,x+r*1.6,y-r*.1,x,y+r);c.fill()}
+function plane(c,x,y,a,w){c.save();c.translate(x,y);c.rotate(a);c.fillStyle='#fff';c.beginPath();c.moveTo(w/2,0);c.lineTo(-w/2,-w*.34);c.lineTo(-w*.22,0);c.fill();c.fillStyle='#ffc9d8';c.beginPath();c.moveTo(w/2,0);c.lineTo(-w/2,w*.34);c.lineTo(-w*.22,0);c.fill();c.restore()}
+function shower(n){for(let i=0;i<n;i++)hearts.push({x:W*(.15+Math.random()*.7),y:H*.86+Math.random()*60,vy:2+Math.random()*3,r:9+Math.random()*16,p:Math.random()*6,a:1,c:['#ff4d6d','#ff9ec0','#ffd45a','#b99cff'][i%4]})}
 function draw(t){
-  const s=t/1000,cx=W/2,cy=H*.43;
+  const s=t/1000,cx=W/2,cy=H*.45;
   sky.fillStyle='#14060f';sky.fillRect(0,0,W,H);
   glow(sky,cx+Math.sin(s*.7)*W*.4,H*.2+Math.cos(s*.9)*60,W*.8,'rgba(150,40,170,.55)');
   glow(sky,cx+Math.cos(s*.5)*W*.45,H*.65+Math.sin(s*.8)*80,W*.85,'rgba(255,80,130,.45)');
   glow(sky,cx+Math.sin(s*1.1+2)*W*.35,H*.9,W*.7,'rgba(255,170,90,.35)');
   fx.clearRect(0,0,W,H);
-  for(const p of sparks){const y=((p.y-s*p.v)%1+1)%1*H,x=p.x*W+Math.sin(s+p.p)*14;fx.globalAlpha=.35+.55*Math.abs(Math.sin(s*2+p.p));fx.fillStyle=p.c;fx.beginPath();fx.arc(x,y,p.r,0,7);fx.fill()}
+  hearts=hearts.filter(h=>h.a>0);
+  for(const h of hearts){h.y-=h.vy;h.a-=.008;fx.globalAlpha=Math.max(h.a,0);heart(fx,h.x+Math.sin(s*3+h.p)*18,h.y,h.r,h.c)}
   fx.globalAlpha=1;
-  let loud=0;if(analyser){analyser.getByteFrequencyData(levels);for(const v of levels)loud+=v;loud/=levels.length*255}
-  if(video&&live)return flash(t,cx,cy),requestAnimationFrame(draw);
-  const R=68*(1+(live?loud*.5:.07*Math.sin(s*7)));
-  for(let i=0;i<4;i++){const f=(s/(live?3:1.8)+i/4)%1;fx.strokeStyle='rgba(255,111,145,'+(1-f)*.6+')';fx.lineWidth=5*(1-f)+1;fx.beginPath();fx.arc(cx,cy,R+f*130,0,7);fx.stroke()}
-  for(let i=0;i<60;i++){
-    const a=i/60*Math.PI*2+s*.3;
-    const v=live?(levels?levels[i<30?i:59-i]/255:0):.25+.25*Math.sin(s*6+i*.5);
-    fx.strokeStyle='hsl('+(330+i*1.2)%360+',95%,70%)';fx.lineWidth=4;fx.lineCap='round';
-    fx.beginPath();fx.moveTo(cx+Math.cos(a)*(R+14),cy+Math.sin(a)*(R+14));fx.lineTo(cx+Math.cos(a)*(R+18+v*46),cy+Math.sin(a)*(R+18+v*46));fx.stroke()
+  // Once the two of you are on video, the screen belongs to the faces.
+  if(!(video&&live)){
+    for(const p of sparks){const y=((p.y-s*p.v)%1+1)%1*H,x=p.x*W+Math.sin(s+p.p)*14;fx.globalAlpha=.3+.6*Math.abs(Math.sin(s*2+p.p));fx.fillStyle=p.c;fx.beginPath();fx.arc(x,y,p.r,0,7);fx.fill()}
+    fx.globalAlpha=1;
+    let loud=0;if(analyser){analyser.getByteFrequencyData(levels);for(const v of levels)loud+=v;loud/=levels.length*255}
+    const R=64*(1+(live?loud*.55:.07*Math.sin(s*7)));
+    for(let i=0;i<4;i++){const f=(s/(live?3:1.8)+i/4)%1;fx.strokeStyle='rgba(255,111,145,'+(1-f)*.6+')';fx.lineWidth=5*(1-f)+1;fx.beginPath();fx.arc(cx,cy,R+f*120,0,7);fx.stroke()}
+    // A soft petal ring that moves with their voice.
+    for(const [k,col,turn] of [[34,'rgba(154,92,255,.45)',-.9],[22,'rgba(255,111,145,.6)',.7],[11,'rgba(255,201,168,.85)',1.4]]){
+      fx.fillStyle=col;fx.beginPath();
+      for(let i=0;i<=90;i++){const a=i/90*Math.PI*2,r=R+k*(.7+.3*Math.sin(a*6+s*turn*4)+(live?loud*1.8:0));const x=cx+Math.cos(a)*r,y=cy+Math.sin(a)*r;i?fx.lineTo(x,y):fx.moveTo(x,y)}
+      fx.fill()
+    }
+    const g=fx.createLinearGradient(cx-R,cy-R,cx+R,cy+R);g.addColorStop(0,'#ffc9a8');g.addColorStop(1,'#ff6f91');fx.fillStyle=g;fx.beginPath();fx.arc(cx,cy,R,0,7);fx.fill();
+    fx.fillStyle='#2a0f14';fx.font='bold '+R*.85+'px sans-serif';fx.textAlign='center';fx.textBaseline='middle';fx.fillText(first,cx,cy+3);
+    const at=q=>[cx+Math.cos(q)*Math.min(W*.4,160),cy+Math.sin(q)*66+Math.cos(q)*44];
+    const q=s*(live?1.1:2.6);
+    for(let i=24;i>0;i--){const a=at(q-i*.06),b=at(q-(i-1)*.06);fx.strokeStyle='rgba(255,158,192,'+(1-i/25)+')';fx.lineWidth=8*(1-i/25);fx.beginPath();fx.moveTo(a[0],a[1]);fx.lineTo(b[0],b[1]);fx.stroke()}
+    const h=at(q),n=at(q+.05);plane(fx,h[0],h[1],Math.atan2(n[1]-h[1],n[0]-h[0]),38);
+    for(let i=0;i<3;i++){const p=at(q+1.7+i*1.5);heart(fx,p[0],p[1],7+2*Math.sin(s*5+i),tones[i])}
   }
-  if(fx.createConicGradient){const g=fx.createConicGradient(s*3,cx,cy);g.addColorStop(0,'#ffd45a');g.addColorStop(.33,'#ff6f91');g.addColorStop(.66,'#9a5cff');g.addColorStop(1,'#ffd45a');fx.strokeStyle=g;fx.lineWidth=8;fx.beginPath();fx.arc(cx,cy,R+5,0,7);fx.stroke()}
-  const g=fx.createLinearGradient(cx-R,cy-R,cx+R,cy+R);g.addColorStop(0,'#ffc9a8');g.addColorStop(1,'#ff6f91');fx.fillStyle=g;fx.beginPath();fx.arc(cx,cy,R,0,7);fx.fill();
-  fx.fillStyle='#2a0f14';fx.font='bold '+R*.85+'px sans-serif';fx.textAlign='center';fx.textBaseline='middle';fx.fillText(first,cx,cy+3);
-  const at=q=>[cx+Math.cos(q)*Math.min(W*.4,160),cy+Math.sin(q)*62+Math.cos(q)*44];
-  const q=s*(live?1.2:2.6);
-  for(let i=28;i>0;i--){const a=at(q-i*.055),b=at(q-(i-1)*.055);fx.strokeStyle='rgba(255,158,192,'+(1-i/29)+')';fx.lineWidth=9*(1-i/29);fx.beginPath();fx.moveTo(a[0],a[1]);fx.lineTo(b[0],b[1]);fx.stroke()}
-  const h=at(q),n=at(q+.05);glow(fx,h[0],h[1],30,'rgba(255,201,168,.7)');rocket(fx,h[0],h[1],Math.atan2(n[1]-h[1],n[0]-h[0]),40);
-  flash(t,cx,cy);requestAnimationFrame(draw)
-}
-// Fireworks the moment the two are connected.
-function flash(t,cx,cy){
-  const f=(t-burst)/1100;if(!burst||f>1)return;
-  const out=1-(1-f)*(1-f);
-  for(let i=0;i<36;i++){const a=i/36*7,d=(90+(i%3)*60)*out*1.6;fx.fillStyle=['#ffd45a','#ff9ec0','#fff'][i%3];fx.globalAlpha=1-f;fx.beginPath();fx.arc(cx+Math.cos(a)*d,cy+Math.sin(a)*d+f*f*60,6*(1-f)+1,0,7);fx.fill()}
-  fx.globalAlpha=1
+  const f=(t-burst)/1200;
+  if(burst&&f<=1){const out=1-(1-f)*(1-f);for(let i=0;i<30;i++){const a=i/30*7,d=(90+(i%3)*60)*out*1.6;fx.globalAlpha=1-f;heart(fx,cx+Math.cos(a)*d,cy+Math.sin(a)*d+f*f*60,9*(1-f)+2,tones[i%4])}fx.globalAlpha=1}
+  requestAnimationFrame(draw)
 }
 requestAnimationFrame(draw);
-if(!video){$('local').style.display='none';$('remote').style.opacity=0;$('cam').style.display='none';$('flip').style.display='none'}
-let pc,stream,facing='user',speaker=video,seconds=0,timer;
+if(!video){$('cam').style.display='none';$('flip').style.display='none'}
+let pc,stream,love,facing='user',speaker=video,seconds=0,timer,hide;
 if(speaker)$('spk').classList.add('off');
-const state=t=>$('state').textContent=t;
-const gathered=()=>new Promise(done=>{if(pc.iceGatheringState==='complete')return done();const t=setTimeout(done,2500);pc.addEventListener('icecandidate',e=>{if(e.candidate&&/ typ (relay|srflx)/.test(e.candidate.candidate))setTimeout(done,350)});pc.addEventListener('icegatheringstatechange',()=>{if(pc.iceGatheringState==='complete'){clearTimeout(t);done()}})});
+// On video the buttons step aside after a few seconds; a tap brings them back.
+function wake(){body.classList.remove('calm');clearTimeout(hide);if(video&&live)hide=setTimeout(()=>body.classList.add('calm'),4500)}
+addEventListener('click',e=>{if(body.classList.contains('calm'))wake();else if(video&&live&&!e.target.closest('#dock'))body.classList.add('calm');else wake()});
+const gathered=()=>new Promise(done=>{if(pc.iceGatheringState==='complete')return done();const t=setTimeout(done,1600);pc.addEventListener('icecandidate',e=>{if(e.candidate&&/ typ (relay|srflx)/.test(e.candidate.candidate))setTimeout(done,200)});pc.addEventListener('icegatheringstatechange',()=>{if(pc.iceGatheringState==='complete'){clearTimeout(t);done()}})});
 const pending=[];let prepared=false;
 window.onSignal=async(type,data)=>{
   if(!prepared){pending.push([type,data]);return}
   try{
     if(type==='offer'&&!caller){await pc.setRemoteDescription(JSON.parse(data));await pc.setLocalDescription(await pc.createAnswer());await gathered();Call.signal('answer',JSON.stringify(pc.localDescription))}
-    else if(type==='answer'&&caller){await pc.setRemoteDescription(JSON.parse(data))}
+    else if(type==='answer'&&caller){state('✦ Connecting you two…');await pc.setRemoteDescription(JSON.parse(data))}
   }catch(e){state('Could not connect')}
 };
 (async()=>{
@@ -94,21 +134,29 @@ window.onSignal=async(type,data)=>{
   }catch(e){state('Microphone or camera is not available');return}
   pc=new RTCPeerConnection({iceServers:JSON.parse(Call.ice())});
   stream.getTracks().forEach(t=>pc.addTrack(t,stream));
-  $('local').srcObject=stream;
+  if(video)$('local').srcObject=stream;
+  love=pc.createDataChannel('love',{negotiated:true,id:0});
+  love.onmessage=()=>shower(14);
   pc.ontrack=e=>{$('remote').srcObject=e.streams[0]};
   pc.onconnectionstatechange=()=>{
     const s=pc.connectionState;
-    if(s==='connected'){if(!live){live=true;burst=performance.now();listen()}if(!timer)timer=setInterval(()=>{seconds++;state(Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0'))},1000)}
+    if(s==='connected'){
+      if(!live){live=true;body.classList.add('live');burst=performance.now();listen();wake()}
+      if(!timer){const tick=()=>state('♥ Together · '+Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0'));tick();timer=setInterval(()=>{seconds++;tick()},1000)}
+    }
+    else if(s==='disconnected'){clearInterval(timer);timer=null;state('Weak network, holding on…')}
     else if(s==='failed'){state('Connection lost');setTimeout(()=>Call.end(),1500)}
   };
   prepared=true;
-  if(caller){state('Ringing…');await pc.setLocalDescription(await pc.createOffer());await gathered();Call.signal('offer',JSON.stringify(pc.localDescription))}
+  state(caller?'✈ Flying to '+who+'…':'✦ Connecting you two…');
+  if(caller){await pc.setLocalDescription(await pc.createOffer());await gathered();Call.signal('offer',JSON.stringify(pc.localDescription))}
   Call.ready();
   for(const [t,d] of pending.splice(0))window.onSignal(t,d);
 })();
-$('mute').onclick=e=>{const t=stream&&stream.getAudioTracks()[0];if(!t)return;t.enabled=!t.enabled;e.target.classList.toggle('off',!t.enabled)};
-$('cam').onclick=e=>{const t=stream&&stream.getVideoTracks()[0];if(!t)return;t.enabled=!t.enabled;e.target.classList.toggle('off',!t.enabled)};
-$('spk').onclick=e=>{speaker=!speaker;Call.speaker(speaker);e.target.classList.toggle('off',speaker)};
+$('mute').onclick=()=>{const t=stream&&stream.getAudioTracks()[0];if(!t)return;t.enabled=!t.enabled;$('mute').classList.toggle('off',!t.enabled)};
+$('cam').onclick=()=>{const t=stream&&stream.getVideoTracks()[0];if(!t)return;t.enabled=!t.enabled;$('cam').classList.toggle('off',!t.enabled)};
+$('spk').onclick=()=>{speaker=!speaker;Call.speaker(speaker);$('spk').classList.toggle('off',speaker)};
+$('love').onclick=()=>{shower(14);try{love.send('1')}catch(e){}};
 $('flip').onclick=async()=>{
   if(!stream||!video)return;facing=facing==='user'?'environment':'user';
   const old=stream.getVideoTracks()[0];old.stop();

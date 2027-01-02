@@ -32,7 +32,7 @@ import org.json.JSONObject
 @Composable
 fun Tag(id: String) {
     val mark = Cloud.badge(id)
-    LaunchedEffect(id, mark == null) { if (mark == null) Cloud.loadBadge(id) }
+    LaunchedEffect(id, mark == null) { Cloud.loadBadge(id) }
     if (mark == null) return
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("@${mark.username}", color = Pop, fontSize = 12.sp, maxLines = 1)

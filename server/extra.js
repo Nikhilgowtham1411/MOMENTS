@@ -49,6 +49,9 @@ async function push(env, to, kind, show) {
   } catch (e) { await note(env, 0); }
 }
 
+// Phones are woken after the answer has gone back, so that sending stays quick.
+const later = (ctx, work) => ctx ? ctx.waitUntil(work) : work;
+
 const nameOf = async (env, id) => (await q(env, "SELECT name FROM users WHERE id=?", id).first())?.name || "Someone";
 
 // What to show for something another person did, only if it really happened.
@@ -95,23 +98,27 @@ const api = {
     const u = await q(env, "SELECT visible,full FROM users WHERE id=?", me).first();
     return json({ pub: k ? k.pub : "", visible: !!u.visible, full: !!u.full });
   },
-  async message(env, me, b) {
+  async message(env, me, b, ctx) {
     const to = Number(b.to) || 0, text = str(b.text, 7000), media = str(b.media, 32);
     if (!await friends(env, me, to)) return json({ error: "They have not accepted your request" }, 403);
     if (!text.startsWith("e1:") || (media && !/^[0-9a-f]{32}$/.test(media))) return json({ error: "Bad message" }, 400);
     const at = Date.now();
     await q(env, "INSERT INTO messages(sender,recipient,text,link,media,at) VALUES(?,?,?,'',?,?)", me, to, text, media, at).run();
     const muted = await q(env, "SELECT 1 x FROM mutes WHERE uid=? AND other=?", to, me).first();
-    await push(env, to, "sync", muted ? null : { title: "💬 " + await nameOf(env, me), body: "Sent you a message", tag: "chat:c_" + me, channel: "messages", go: "chat:c_" + me });
+    await later(ctx, push(env, to, "sync", muted ? null : { title: "💬 " + await nameOf(env, me), body: "Sent you a message", tag: "chat:c_" + me, channel: "messages", go: "chat:c_" + me }));
     return json({ at });
   },
-  async signal(env, me, b) {
+  async signal(env, me, b, ctx) {
     const to = Number(b.to) || 0, type = str(b.type, 8), call = str(b.call, 32), data = str(b.data, 30000);
     if (!await friends(env, me, to)) return json({ error: "Calls work after your request is accepted" }, 403);
     if (!["offer", "answer", "end"].includes(type) || !/^[a-z0-9]{8,32}$/.test(call)) return json({ error: "Bad call" }, 400);
     await q(env, "DELETE FROM signals WHERE at<?", Date.now() - 120000).run();
     await q(env, "INSERT INTO signals(sender,recipient,call,type,video,data,at) VALUES(?,?,?,?,?,?,?)", me, to, call, type, b.video ? 1 : 0, data, Date.now()).run();
-    if (type === "offer") await push(env, to, "call");
+    // The phone draws the ringing line itself, so it shows even when Moments is closed.
+    if (type === "offer") await later(ctx, push(env, to, "call", { title: "📞 " + await nameOf(env, me) + " is calling", body: (b.video ? "Video" : "Voice") + " call • tap to answer", tag: "call", channel: "calls2", go: "chat:c_" + me }));
+    // Given up before it was picked up: the ringing line turns into a missed call.
+    else if (type === "end" && await q(env, "SELECT 1 x FROM signals o WHERE o.call=? AND o.sender=? AND o.type='offer' AND NOT EXISTS(SELECT 1 FROM signals a WHERE a.call=o.call AND a.type='answer')", call, me).first())
+      await later(ctx, push(env, to, "call", { title: "📵 Missed call", body: "From " + await nameOf(env, me), tag: "call", channel: "messages", go: "chat:c_" + me }));
     return json({});
   },
   // A call rings for 45 seconds unless it is ended or answered.
@@ -189,7 +196,7 @@ const api = {
   },
   // For requests, likes and comments, which are saved by the other Worker.
   // How far the other person has received and read my messages. Only times are kept, never words.
-  async receipt(env, me, b) {
+  async receipt(env, me, b, ctx) {
     const from = Number(b.from) || 0, now = Date.now();
     const seen = Math.min(Math.max(Number(b.seen) || 0, 0), now);
     const got = Math.max(Math.min(Math.max(Number(b.delivered) || 0, 0), now), seen);
@@ -197,7 +204,19 @@ const api = {
     const old = await q(env, "SELECT delivered,seen FROM receipts WHERE sender=? AND recipient=?", from, me).first();
     if (old && old.delivered >= got && old.seen >= seen) return json({});
     await q(env, "INSERT INTO receipts(sender,recipient,delivered,seen) VALUES(?1,?2,?3,?4) ON CONFLICT(sender,recipient) DO UPDATE SET delivered=max(delivered,?3), seen=max(seen,?4)", from, me, got, seen).run();
-    await push(env, from, "sync");
+    await later(ctx, push(env, from, "seen"));
+    return json({});
+  },
+
+  // A woken phone says at once that what is waiting for it has arrived, before opening anything.
+  async got(env, me, b, ctx) {
+    const rows = (await q(env, `SELECT m.sender, max(m.at) at FROM messages m LEFT JOIN receipts r ON r.sender=m.sender AND r.recipient=m.recipient
+      WHERE m.recipient=?1 AND NOT EXISTS(SELECT 1 FROM blocks x WHERE (x.uid=?1 AND x.other=m.sender) OR (x.uid=m.sender AND x.other=?1))
+      GROUP BY m.sender HAVING max(m.at)>COALESCE(max(r.delivered),0) LIMIT 10`, me).all()).results;
+    for (const row of rows) {
+      await q(env, "INSERT INTO receipts(sender,recipient,delivered,seen) VALUES(?1,?2,?3,0) ON CONFLICT(sender,recipient) DO UPDATE SET delivered=max(delivered,?3)", row.sender, me, row.at).run();
+      await later(ctx, push(env, row.sender, "seen"));
+    }
     return json({});
   },
 
@@ -517,7 +536,7 @@ async function seed(env) {
 }
 
 return {
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
     try {
       const path = new URL(req.url).pathname.slice(1);
       if (req.method === "GET" && path === "admin") return await page();
@@ -546,7 +565,7 @@ return {
       if (text.length > 40000) return json({ error: "Too large" }, 413);
       let body = {};
       try { body = JSON.parse(text || "{}") || {}; } catch { return json({ error: "Bad request" }, 400); }
-      return Object.hasOwn(api, path) ? await api[path](env, me.uid, body) : json({ error: "Not found" }, 404);
+      return Object.hasOwn(api, path) ? await api[path](env, me.uid, body, ctx) : json({ error: "Not found" }, 404);
     } catch (e) {
       console.error(e);
       return json({ error: "Server error" }, 500);

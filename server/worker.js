@@ -149,7 +149,7 @@ const api = {
     const stories = await all(db, `SELECT s.uid,s.cid,s.photo,s.song,s.filter,u.name FROM stories s JOIN users u ON u.id=s.uid
       WHERE s.at>?2 AND s.uid!=?1 AND ${unblocked("s.uid")} AND ${shut("s.uid")} ORDER BY s.at DESC LIMIT 20`, me.id, Date.now() - DAY);
     const groups = await all(db, `SELECT g.id,g.uid,g.title,g.online,g.video,g.place,u.name FROM groups g JOIN users u ON u.id=g.uid
-      WHERE g.at>?2 AND g.uid!=?1 AND ${unblocked("g.uid")} ORDER BY g.at DESC LIMIT 20`, me.id, Date.now() - 7 * DAY);
+      WHERE g.at>?2 AND g.uid!=?1 AND ${unblocked("g.uid")} AND ${shut("g.uid")} ORDER BY g.at DESC LIMIT 20`, me.id, Date.now() - 7 * DAY);
     return { posts, comments: comments.reverse(), stories, groups };
   },
 
