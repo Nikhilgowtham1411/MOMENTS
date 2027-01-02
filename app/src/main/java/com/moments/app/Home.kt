@@ -105,7 +105,7 @@ fun Feed(store: Store, onActivity: () -> Unit, onPerson: (String) -> Unit, onCre
             Bell(store, onActivity)
         } }
         item { StoryRow(store, onCreate) }
-        item { NotifyCheck() }
+        item { NotifyCheck(onlyProblems = true) }
         if (!Cloud.on) item { BigButton("Go online: log in or create account") { store.logout() } }
         else if (Cloud.problem.isNotEmpty()) item { Text(Cloud.problem, color = Rose, fontSize = 12.sp) }
         if (store.posts.any { it.authorId == "sample" }) item {

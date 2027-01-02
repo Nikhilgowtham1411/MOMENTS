@@ -221,9 +221,11 @@ fun VerifyScreen(store: Store, done: () -> Unit) {
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed = it; started = it }
 
     // Already verified on another phone?
-    LaunchedEffect(Unit) { runCatching { Cloud.checkReal() }; check.wantSelfie = Cloud.woman; checking = false }
+    LaunchedEffect(Unit) { runCatching { Cloud.checkReal() }; check.wantSelfie = true; checking = false }
     suspend fun save() {
-        saving = "Saving…"
+        // Without a picture the team has nothing to look at, so the check is done again.
+        if (check.selfie.isEmpty()) { tries++; check.restart(); check.failed = "The selfie was not captured. Please try again."; return }
+        saving = "Sending your selfie…"
         runCatching { Cloud.markReal(check.selfie) }.onSuccess { done() }.onFailure { saving = "Could not save. Check your internet and tap to retry." }
     }
     LaunchedEffect(check.passed) { if (check.passed) { delay(900); save() } }
@@ -233,7 +235,7 @@ fun VerifyScreen(store: Store, done: () -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Spacer(Modifier.height(16.dp))
         Text("Are you real?", color = Color.White, fontSize = 30.sp, fontFamily = Serif, fontWeight = FontWeight.Bold)
-        Text("A quick live check keeps fake accounts out. Nothing from the camera is saved or sent anywhere.", color = Dim, textAlign = TextAlign.Center, fontSize = 13.sp)
+        Text("A live check, then the Moments team looks at one selfie and gives your badge.", color = Dim, textAlign = TextAlign.Center, fontSize = 13.sp)
         if (checking) CircularProgressIndicator(color = Pop)
         else {
             Box(Modifier.size(290.dp), contentAlignment = Alignment.Center) {
@@ -251,7 +253,7 @@ fun VerifyScreen(store: Store, done: () -> Unit) {
             }
             Text(if (check.failed.isNotEmpty()) check.failed else if (started) check.hint else "Good light, no mask or sunglasses.",
                 color = if (check.failed.isNotEmpty()) Rose else Color.White, fontSize = 20.sp, textAlign = TextAlign.Center, fontWeight = FontWeight.Bold)
-            if (Cloud.woman) Text("One selfie from this check goes to the Moments team for approval. It is deleted as soon as they decide.",
+            Text("The selfie is deleted when you are approved. A rejected one is kept for up to 30 days.",
                 color = Color(0xFFFFD45A), fontSize = 12.sp, textAlign = TextAlign.Center)
             if (check.passed) { if (saving.isNotEmpty()) TextButton({ scope.launch { save() } }) { Text(saving, color = Pop) } }
             else if (!started || check.failed.isNotEmpty()) BigButton(if (check.failed.isNotEmpty()) "Try again" else "Start check") {
@@ -270,13 +272,41 @@ fun VerifyStrip(verify: () -> Unit) {
     LaunchedEffect(Unit) { runCatching { Cloud.checkReal() } }
     val state = Cloud.verifyState
     if (state == 1 || state < 0) return
-    val failed = state == 3
-    val tint = if (failed) Color(0xFFFF4D5E) else Color(0xFFFFC34D)
+    val rejected = state == 3
+    val tint = if (rejected) Color(0xFFFF4D5E) else Color(0xFFFFC34D)
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).clip(RoundedCornerShape(18.dp)).background(tint.copy(alpha = 0.16f)).padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Box(Modifier.size(10.dp).background(tint, CircleShape))
-        Text(if (failed) "Not verified" else "Pending verification", Modifier.weight(1f), color = tint, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-        if (state == 2) Text("Admin is checking", color = Dim, fontSize = 12.sp)
-        else TextButton(verify) { Text("Verify now", color = Color.White, fontWeight = FontWeight.Bold) }
+        Column(Modifier.weight(1f)) {
+            Text(if (rejected) "Rejected" else if (state == 2) "Processing" else "Pending verification", color = tint, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            Text(when {
+                rejected -> Cloud.whyRejected.ifEmpty { "The check could not confirm you." } + " You can try again."
+                state == 2 -> "The Moments team is checking your selfie."
+                else -> "Send a live selfie for the team to approve."
+            }, color = Dim, fontSize = 12.sp)
+        }
+        if (state != 2) TextButton(verify) { Text(if (rejected) "Try again" else "Verify now", color = Color.White, fontWeight = FontWeight.Bold) }
     }
+}
+
+/** Public or private, and what the badges mean. */
+@Composable
+fun PrivacyRow() {
+    if (!Cloud.on) return
+    val scope = rememberCoroutineScope()
+    var about by remember { mutableStateOf(false) }
+    var note by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) { runCatching { Cloud.privacy() } }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(18.dp)).background(Color(0x22FFFFFF)).padding(horizontal = 14.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.weight(1f)) {
+            Text(if (Cloud.isPrivate) "🔒 Private" else "🌍 Public", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            Text(note.ifEmpty { if (Cloud.isPrivate) "Only people you accept see your posts and moments." else "Everyone on Moments can see your posts and moments." }, color = Dim, fontSize = 11.sp)
+        }
+        TextButton({ about = true }) { Text("ⓘ", color = Color.White, fontSize = 18.sp) }
+        Switch(Cloud.isPrivate, { wanted -> scope.launch { note = runCatching { Cloud.privacy(wanted) }.fold({ "" }, { "Could not change it. Check your internet." }) } })
+    }
+    if (about) AlertDialog(onDismissRequest = { about = false }, containerColor = Sheet, title = { Text("Verification badges") },
+        text = { Text("Verified: the team looked at your selfie and approved it. Changing your name or ID needs a new selfie.\n\nProcessing: your selfie is waiting for the team.\n\nRejected: the team or the check could not confirm you. The reason is shown, and you can try again.\n\nPending: no selfie sent yet.") },
+        confirmButton = { TextButton({ about = false }) { Text("OK", color = Pop) } })
 }

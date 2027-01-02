@@ -52,9 +52,8 @@ fun Auth(store: Store) {
     var wrong by remember { mutableStateOf(0) }
     val scope = rememberCoroutineScope()
     val genders = listOf("Woman", "Man", "Other")
-    val time by rememberClock()
-    val moved by rememberClock(if (register) "r$step" else "l")
-    val shaking by rememberClock(wrong)
+    val moved = rememberClock(if (register) "r$step" else "l")
+    val shaking = rememberClock(wrong)
 
     fun fail(why: String) { error = why; if (why.isNotEmpty()) wrong++ }
     fun goTo(n: Int) { step = n; error = "" }
@@ -109,9 +108,12 @@ fun Auth(store: Store) {
             }
         }
 
-        val q = (moved / 260f).coerceIn(0f, 1f)
-        val shake = if (wrong > 0 && shaking < 420) sin(shaking / 22f) * (1f - shaking / 420f) * 26f else 0f
-        Column(Modifier.fillMaxWidth().graphicsLayer { alpha = q; translationX = (1f - q) * 90f + shake }.glass(30).padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // The clocks are read while drawing, so the form is not rebuilt on every frame.
+        Column(Modifier.fillMaxWidth().graphicsLayer {
+            val q = (moved.value / 260f).coerceIn(0f, 1f)
+            val s = shaking.value
+            alpha = q; translationX = (1f - q) * 90f + if (wrong > 0 && s < 420) sin(s / 22f) * (1f - s / 420f) * 26f else 0f
+        }.glass(30).padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (register) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 repeat(3) { Box(Modifier.weight(1f).height(5.dp).clip(CircleShape).background(if (it <= step) Pop else Color(0x33FFFFFF))) }
             }
@@ -139,6 +141,7 @@ fun Auth(store: Store) {
             BigButton(if (busy) "Please wait…" else if (!register) "Log in" else if (step < 2) "Next →" else "Create my account") { submit() }
             if (register && step > 0) TextButton({ goTo(step - 1) }, Modifier.align(Alignment.CenterHorizontally)) { Text("← Back", color = Dim) }
         }
+        if (register) { Text("By creating an account you agree to the terms.", color = Dim, fontSize = 12.sp); TermsLink() }
         if (!register) TextButton({ forgot = true }) { Text("Forgot password?", color = Pop) }
         TextButton({ skip = true }) { Text("Skip for now", color = Dim) }
     }

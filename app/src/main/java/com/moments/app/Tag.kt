@@ -37,6 +37,7 @@ fun Tag(id: String) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("@${mark.username}", color = Pop, fontSize = 12.sp, maxLines = 1)
         Badge(mark.state)
+        if (mark.locked) Text("🔒 Private", color = Dim, fontSize = 11.sp, maxLines = 1)
     }
 }
 
@@ -46,8 +47,8 @@ private fun Badge(checked: Int) {
     val state = if (checked == 0) 2 else checked
     val (icon, label) = when (state) {
         1 -> "✓" to "Verified"
-        2 -> "⏳" to "Verification pending"
-        3 -> "✕" to "Not verified"
+        2 -> "⏳" to if (checked == 2) "Processing" else "Pending"
+        3 -> "✕" to "Rejected"
         else -> "?" to "Not checked"
     }
     val colors = when (state) {
@@ -96,7 +97,7 @@ fun ReviewQueue() {
     }
     BigButton("Review selfies (admin)") { open = true; scope.launch { load() } }
     val web = androidx.compose.ui.platform.LocalUriHandler.current
-    BigButton("Open dashboard") { web.openUri("https://moments-extra.maraiah-studio.workers.dev/admin") }
+    BigButton("Open dashboard") { web.openUri("https://moments-team.pages.dev/") }
     if (open) AlertDialog(onDismissRequest = { open = false }, containerColor = Sheet, title = { Text("Waiting for review") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -108,7 +109,7 @@ fun ReviewQueue() {
                     fun answer(yes: Boolean) { scope.launch { runCatching { Cloud.decide(o.getLong("uid"), yes) }; load() } }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         TextButton({ answer(true) }) { Text("✓ Approve", color = Color(0xFF5BE38B)) }
-                        TextButton({ answer(false) }) { Text("✕ Reject", color = Rose) }
+                        // Rejecting needs a reason, which the dashboard asks for.
                     }
                 }
             }

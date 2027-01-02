@@ -26,7 +26,7 @@ private fun settings(ctx: Context, intent: Intent) {
 
 /** Shows what stops notifications on this phone, and sends a real one to prove they arrive. */
 @Composable
-fun NotifyCheck() {
+fun NotifyCheck(onlyProblems: Boolean = false) {
     val ctx = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
     var allowed by remember { mutableStateOf(true) }
@@ -44,6 +44,8 @@ fun NotifyCheck() {
         owner.lifecycle.addObserver(watch)
         onDispose { owner.lifecycle.removeObserver(watch) }
     }
+    // The home screen shows this only when something stops notifications.
+    if (onlyProblems && allowed && battery) return
     Column(Modifier.fillMaxWidth().glass(18).padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (!allowed) {
             Text("Notifications are turned off for Moments.", color = Rose)
@@ -53,7 +55,7 @@ fun NotifyCheck() {
             Text("Battery saving can hold back notifications while Moments is closed. Set Moments to unrestricted.", color = Dim, fontSize = 13.sp)
             TextButton({ settings(ctx, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}"))) }) { Text("Open battery settings", color = Pop) }
         }
-        if (Cloud.on) TextButton({
+        if (Cloud.on && !onlyProblems) TextButton({
             result = "Sending…"
             val failed = { result = "This phone could not register with Google. Check the internet and Google Play services." }
             runCatching {

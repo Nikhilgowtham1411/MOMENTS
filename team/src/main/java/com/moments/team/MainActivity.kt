@@ -1,9 +1,13 @@
 package com.moments.team
 
 import android.annotation.SuppressLint
+import android.Manifest
 import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.webkit.JavascriptInterface
 import android.os.Bundle
-import android.view.WindowManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -11,7 +15,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 
-private const val HOME = "https://moments-team.pages.dev/"
+const val HOME = "https://moments-team.pages.dev/"
 
 /** The team's dashboard as an app. Who may see anything is decided by the server. */
 class MainActivity : Activity() {
@@ -20,14 +24,14 @@ class MainActivity : Activity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Selfies and mail addresses stay out of screenshots and the recent apps list.
-        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         val colour = 0xFF1A0F24.toInt()
         window.decorView.setBackgroundColor(colour)
         web = WebView(this).apply {
             setBackgroundColor(colour)
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
+            // Only our own dashboard is ever loaded, so only it can reach this.
+            addJavascriptInterface(Bridge(), "Team")
             // Needed for the "are you sure" questions.
             webChromeClient = WebChromeClient()
             webViewClient = object : WebViewClient() {
@@ -41,6 +45,19 @@ class MainActivity : Activity() {
         }
         setContentView(FrameLayout(this).apply { fitsSystemWindows = true; addView(web) })
         web.loadUrl(HOME)
+        if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+        if (getSharedPreferences("team", Context.MODE_PRIVATE).contains("token")) runCatching { startForegroundService(Intent(this, Watch::class.java)) }
+    }
+
+    /** The dashboard hands over its log in, and takes it back on log out. */
+    inner class Bridge {
+        @JavascriptInterface
+        fun token(value: String) {
+            val prefs = getSharedPreferences("team", Context.MODE_PRIVATE)
+            if (value.isEmpty()) { prefs.edit().remove("token").apply(); stopService(Intent(this@MainActivity, Watch::class.java)); return }
+            prefs.edit().putString("token", value).apply()
+            runOnUiThread { runCatching { startForegroundService(Intent(this@MainActivity, Watch::class.java)) } }
+        }
     }
 
     override fun onDestroy() { web.destroy(); super.onDestroy() }

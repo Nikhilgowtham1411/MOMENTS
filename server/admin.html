@@ -1,111 +1,184 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#1a0f24"><title>Moments Admin</title>
+<meta name="theme-color" content="#1a0f24"><title>Moments Team</title>
 <style>
-body{margin:0;background:#1a0f24;color:#fff;font:15px system-ui,sans-serif}
-main{max-width:720px;margin:auto;padding:16px}
-h1{font:700 26px Georgia,serif;margin:8px 0}h2{font-size:17px;margin:24px 0 8px;color:#ff9ec0}
+*{box-sizing:border-box}
+body{margin:0;background:#1a0f24;color:#fff;font:15px system-ui,sans-serif;-webkit-tap-highlight-color:transparent}
+main{max-width:640px;margin:auto;padding:12px 12px 90px}
+h1{font:700 22px Georgia,serif;margin:6px 0 10px}h2{font-size:15px;margin:18px 0 6px;color:#ff9ec0}
 .box{background:#2a1b38;border-radius:18px;padding:14px;margin:8px 0;overflow-wrap:anywhere}
-.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
-.nums{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px}
-.nums b{display:block;font-size:26px}.dim{color:#b9a8c9;font-size:13px}
-input{width:100%;box-sizing:border-box;padding:12px;border-radius:12px;border:1px solid #4a3560;background:#140b1c;color:#fff;margin:6px 0;font-size:16px}
-button{border:0;border-radius:99px;padding:9px 16px;background:#ff6f91;color:#1a0f24;font-weight:700;font-size:14px}
-button.soft{background:#43305a;color:#fff}button.bad{background:#e5264a;color:#fff}
-img{max-width:100%;border-radius:14px;margin-top:8px}
-.tag{display:inline-block;margin:8px 6px 0 0;padding:3px 10px;border-radius:99px;font-size:12px;font-weight:700;color:#140b1c}
-.tag.verified{background:#5be38b}.tag.pending{background:#ffd45a}.tag.rejected{background:#ff5c74}.tag.flag{background:#ff9ec0}
-details{margin-top:8px}summary{cursor:pointer;color:#ff9ec0;font-size:13px}
-#say{color:#ffd45a;min-height:20px}
-</style></head><body><main><h1>Moments Admin</h1><div id="say" role="status"></div><div id="app"></div></main>
+.dim{color:#b9a8c9;font-size:13px}.name{font-size:18px;font-weight:700}
+.row{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}.row.two button{flex:1;padding:15px;font-size:16px}
+.chips{display:flex;gap:6px;overflow-x:auto;padding:4px 0}.chips button{white-space:nowrap}
+input{width:100%;padding:13px;border-radius:12px;border:1px solid #4a3560;background:#140b1c;color:#fff;margin:6px 0;font-size:16px}
+button{border:0;border-radius:99px;padding:10px 16px;background:#43305a;color:#fff;font-weight:700;font-size:14px}
+button:active{transform:scale(.96);filter:brightness(1.3)}button:disabled{opacity:.45}
+button.go{background:#5be38b;color:#0c2414}button.bad{background:#e5264a}button.on{background:#ff6f91;color:#1a0f24}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:#140b1c;border-top:1px solid #3a2a4c}
+nav button{flex:1;background:none;border-radius:0;padding:16px 4px;color:#b9a8c9}nav button.on{background:none;color:#ff9ec0}
+img{display:block;width:100%;max-height:60vh;object-fit:contain;background:#000;border-radius:14px;margin:10px 0}
+.tag{display:inline-block;margin-right:6px;padding:3px 10px;border-radius:99px;font-size:12px;font-weight:700;color:#140b1c;background:#ff9ec0}
+.tag.verified{background:#5be38b}.tag.pending{background:#ffd45a}.tag.rejected{background:#ff5c74}
+#say{position:fixed;left:12px;right:12px;bottom:68px;text-align:center;pointer-events:none;z-index:2}
+#say span{background:#ffd45a;color:#140b1c;padding:8px 14px;border-radius:99px;font-weight:700;display:inline-block}
+</style></head><body><main><h1>Moments Team</h1><div id="app"></div></main><nav id="nav"></nav><div id="say" role="status"></div>
 <script>
-const app = document.getElementById("app"), say = t => document.getElementById("say").textContent = t || "";
-let token = "", word = "", filter = "all";
+const $ = id => document.getElementById(id), app = $("app"), nav = $("nav");
+let token = "", tab = "new", word = "", filter = "all", data = null, waiting = [], seen = "", timer = 0, hush = 0, turn = 0;
+const open = new Set();
 try { token = localStorage.getItem("t") || ""; } catch (e) {}
+const phone = t => { try { if (window.Team) window.Team.token(t); } catch (e) {} };
+const say = t => { clearTimeout(hush); $("say").replaceChildren(); if (!t) return; $("say").append(el("span", { textContent: t })); hush = setTimeout(say, 3500); };
 const el = (tag, props, ...kids) => { const n = Object.assign(document.createElement(tag), props || {}); n.append(...kids.filter(k => k != null)); return n; };
-const btn = (text, run, kind) => el("button", { textContent: text, className: kind || "", onclick: run });
+const btn = (text, run, kind) => el("button", { textContent: text, className: kind || "", onclick: async e => {
+  const b = e.currentTarget; b.disabled = true;
+  try { await run(b); } catch (x) { say(x.message); }
+  b.disabled = false;
+} });
 async function api(path, body) {
-  const r = await fetch("/" + path, { method: "POST", headers: token ? { authorization: "Bearer " + token } : {}, body: JSON.stringify(body || {}) });
-  const j = await r.json().catch(() => ({ error: "Server error" }));
-  if (r.status === 401 && token) { token = ""; login(); }
-  if (!r.ok) throw new Error(j.error || "Server error");
+  let r;
+  try { r = await fetch("/" + path, { method: "POST", headers: token ? { authorization: "Bearer " + token } : {}, body: JSON.stringify(body || {}) }); }
+  catch (e) { throw new Error("No internet"); }
+  const j = await r.json().catch(() => ({ error: "Server error " + r.status }));
+  if (r.status === 401 && token) logout();
+  if (!r.ok) throw new Error(j.error || "Server error " + r.status);
   return j;
 }
-const safe = f => async (...a) => { try { await f(...a); } catch (e) { say(e.message); } };
 async function stretch(user, pass) {
   const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(pass), "PBKDF2", false, ["deriveBits"]);
   const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: new TextEncoder().encode("moments:" + user), iterations: 120000 }, k, 256);
   return Array.from(new Uint8Array(bits), x => x.toString(16).padStart(2, "0")).join("");
 }
-function login() {
-  const user = el("input", { placeholder: "Admin username", autocapitalize: "none", autocomplete: "username" });
-  const pass = el("input", { placeholder: "Password", type: "password", autocomplete: "current-password" });
-  const go = safe(async e => {
-    e.preventDefault(); say("Checking…");
-    const u = user.value.trim().toLowerCase();
-    token = (await api("enter", { username: u, pass: await stretch(u, pass.value) })).token;
-    try { localStorage.setItem("t", token); } catch (x) {}
-    say(); await load();
-  });
-  app.replaceChildren(el("form", { className: "box", onsubmit: go }, user, pass, el("button", { textContent: "Log in" })));
+function logout() {
+  token = ""; data = null; waiting = []; clearInterval(timer); phone("");
+  try { localStorage.removeItem("t"); } catch (e) {}
+  login();
 }
-const act = safe(async (body, question) => {
+function login() {
+  nav.replaceChildren();
+  const user = el("input", { placeholder: "Username", autocapitalize: "none", autocomplete: "username" });
+  const pass = el("input", { placeholder: "Password", type: "password", autocomplete: "current-password" });
+  const go = el("button", { textContent: "Log in", className: "on" });
+  app.replaceChildren(el("form", { className: "box", onsubmit: async e => {
+    e.preventDefault(); go.disabled = true; say("Checking…");
+    try {
+      const u = user.value.trim().toLowerCase();
+      token = (await api("enter", { username: u, pass: await stretch(u, pass.value) })).token;
+      try { localStorage.setItem("t", token); } catch (x) {}
+      say(); start();
+    } catch (x) { say(x.message); }
+    go.disabled = false;
+  } }, user, pass, go));
+}
+function start() { phone(token); load(); clearInterval(timer); timer = setInterval(() => { if (!document.hidden) load(true); }, 10000); }
+document.addEventListener("visibilitychange", () => { if (!document.hidden && token) load(true); });
+
+async function load(quiet) {
+  const mine = ++turn;
+  try {
+    const got = await Promise.all([api("admin", { q: word, filter }), api("queue")]);
+    if (mine !== turn || !token) return;
+    const fresh = got[1].list.filter(o => data && !waiting.some(w => w.uid === o.uid));
+    data = got[0]; waiting = got[1].list;
+    if (fresh.length) { say("New selfie from " + fresh[0].name); if (navigator.vibrate) navigator.vibrate(200); }
+    const now = JSON.stringify([data.counts, waiting.map(w => [w.uid, w.at])]);
+    // Nothing is redrawn while nothing changed, so buttons do not move under a finger.
+    if (!quiet || now !== seen) { seen = now; draw(); }
+  } catch (e) { say(e.message); }
+}
+async function change(body, question) {
   if (question && !confirm(question)) return;
-  say("Working…"); await load(body); say("Done");
-});
-async function load(body) {
-  const d = await api("admin", { q: word, filter, ...body });
-  const list = (await api("queue")).list;
-  const c = d.counts;
-  const nums = el("div", { className: "nums" }, ...[["People", c.users], ["Active today", c.today], ["Posts", c.posts], ["Selfies waiting", c.waiting], ["Reports", c.reports]]
-    .map(([name, n]) => el("div", { className: "box" }, el("b", { textContent: n }), name)));
-  const decide = (uid, ok) => safe(async () => { await api("decide", { uid, ok }); await load(); });
-  const waiting = list.map(o => el("div", { className: "box" }, o.name + "  @" + o.username + "  · ID " + o.uid, el("div", { className: "dim", textContent: o.email || "no mail" }),
-    el("img", { src: "data:image/jpeg;base64," + o.photo, alt: "Selfie" }),
-    el("div", { className: "row" }, btn("Approve", decide(o.uid, true)), btn("Reject", decide(o.uid, false), "bad"))));
-  const reports = d.reports.map(r => {
+  await api("admin", body); say("Done"); await load();
+}
+const when = t => t ? new Date(t).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "never";
+const changes = uid => (data.history || []).filter(h => h.uid === uid).map(h => el("div", { className: "dim",
+  textContent: when(h.at) + " · " + (h.field === "status" ? h.new : (h.field === "id" ? "ID changed: @" : "Name changed: ") + h.old + " → " + h.new) }));
+
+const reasons = ["Face not clear", "Name does not match the person", "Not a real live face", "Looks under 18"];
+function decide(uid, card) {
+  const send = async (ok, reason) => {
+    for (const b of card.querySelectorAll("button")) b.disabled = true;
+    try {
+      await api("decide", { uid, ok, reason });
+      // The card leaves at once; the lists catch up behind it.
+      waiting = waiting.filter(w => w.uid !== uid); card.remove(); say(ok ? "Approved" : "Rejected"); load();
+    } catch (x) { say(x.message); for (const b of card.querySelectorAll("button")) b.disabled = false; }
+  };
+  const why = el("div", { hidden: true }, el("div", { className: "dim", textContent: "Why? The person will see this." }),
+    el("div", { className: "row" }, ...reasons.map(r => btn(r, () => send(false, r), "bad")),
+      btn("Other…", () => { const r = (prompt("Reason") || "").trim(); if (r) return send(false, r); })));
+  return [el("div", { className: "row two" }, btn("✓ Approve", () => send(true, ""), "go"), btn("✕ Reject", () => { why.hidden = !why.hidden; }, "bad")), why];
+}
+function selfies() {
+  if (!waiting.length) return [el("div", { className: "box dim", textContent: "No selfies waiting. New ones appear here by themselves." })];
+  return waiting.map(o => {
+    const p = data.users.find(u => u.id === o.uid) || {};
+    const card = el("div", { className: "box" },
+      el("div", { className: "name", textContent: o.name }),
+      el("div", { textContent: "@" + o.username + " · ID " + o.uid }),
+      el("div", { className: "dim", textContent: (o.email || "no mail") + " · " + (o.gender || "gender not given") + " · sent " + when(o.at) }),
+      el("img", { src: "data:image/jpeg;base64," + o.photo, alt: "Selfie of " + o.name }), ...changes(o.uid));
+    card.append(...decide(o.uid, card));
+    return card;
+  });
+}
+function person(u) {
+  const state = u.status === "pending" && u.selfie ? "processing" : u.status;
+  const head = el("div", { onclick: () => { open.has(u.id) ? open.delete(u.id) : open.add(u.id); draw(); } },
+    el("span", { className: "tag " + u.status, textContent: state }), u.changed ? el("span", { className: "tag", textContent: "name/ID changed" }) : null,
+    el("div", { className: "name", textContent: u.name }), el("div", { textContent: "@" + u.username + " · ID " + u.id }),
+    el("div", { className: "dim", textContent: u.email ? u.email + (u.mailok ? " ✓" : " (not confirmed)") : "no mail" }));
+  const box = el("div", { className: "box" }, head);
+  if (!open.has(u.id)) return box;
+  box.append(el("div", { className: "dim", textContent: [u.gender || "gender not given", u.private ? "Private" : "Public", u.posts + " posts", u.reports + " reports",
+    "seen " + when(u.seen), u.phone ? "🔔 phone registered" : "🔕 no phone registered"].join(" · ") }), ...changes(u.id));
+  const row = el("div", { className: "row" });
+  if (u.selfie) row.append(btn("See selfie", async b => {
+    const p = await api("admin", { act: "selfie", uid: u.id });
+    b.remove(); box.append(el("img", { src: "data:image/jpeg;base64," + p.photo, alt: "Selfie" }));
+  }));
+  if (u.status !== "verified") row.append(btn("Verify", () => change({ act: "verify", uid: u.id }, "Verify @" + u.username + " ?"), "go"));
+  if (u.status !== "rejected") row.append(btn("Reject", () => { const r = (prompt("Why? The person will see this.") || "").trim(); if (r) return change({ act: "unverify", uid: u.id, reason: r }); }, "bad"));
+  if (data.owner) row.append(btn(u.admin ? "Remove from team" : "Add to team", () => change({ act: "team", uid: u.id, on: !u.admin })));
+  if (!u.admin) row.append(btn("Delete account", () => change({ act: "delete", uid: u.id }, "Delete @" + u.username + " and everything they posted?"), "bad"));
+  box.append(row);
+  return box;
+}
+function people() {
+  const search = el("input", { placeholder: "Search name, username, mail or ID number", value: word, enterKeyHint: "search" });
+  search.onkeydown = e => { if (e.key === "Enter") { word = search.value; search.blur(); load(); } };
+  const c = data.counts;
+  const chips = el("div", { className: "chips" }, ...[["all", "All " + c.users], ["verified", "Verified " + (c.verified || 0)], ["pending", "Pending " + (c.pending || 0)],
+    ["rejected", "Rejected " + (c.rejected || 0)], ["changed", "Changed name/ID"]].map(([key, text]) => btn(text, () => { filter = key; return load(); }, filter === key ? "on" : "")));
+  return [search, chips, ...data.users.map(person), data.users.length ? null : el("div", { className: "box dim", textContent: "No one found." })];
+}
+function reports() {
+  if (!data.reports.length) return [el("div", { className: "box dim", textContent: "No reports." })];
+  return data.reports.map(r => {
     const box = el("div", { className: "box" }, "@" + r.username + (r.cid ? " · post" : " · person"), el("div", { className: "dim", textContent: r.n + " report(s): " + r.reason }));
     if (r.text) box.append(el("div", { textContent: r.text }));
     const row = el("div", { className: "row" });
-    if (r.media) row.append(btn("See photo", safe(async e => {
+    if (r.media) row.append(btn("See photo", async b => {
       const p = await api("admin", { act: "photo", uid: r.uid, cid: r.cid });
-      e.target.remove(); box.append(el("img", { src: "data:image/jpeg;base64," + p.photo, alt: "Reported photo" }));
-    }), "soft"));
-    if (r.cid) row.append(btn("Remove post", () => act({ act: "unpost", uid: r.uid, cid: r.cid }, "Remove this post?"), "bad"));
-    row.append(btn("Delete person", () => act({ act: "delete", uid: r.uid }, "Delete @" + r.username + " and everything they posted?"), "bad"),
-      btn("Ignore", () => act({ act: "dismiss", uid: r.uid, cid: r.cid }), "soft"));
+      b.remove(); box.append(el("img", { src: "data:image/jpeg;base64," + p.photo, alt: "Reported photo" }));
+    }));
+    if (r.cid) row.append(btn("Remove post", () => change({ act: "unpost", uid: r.uid, cid: r.cid }, "Remove this post?"), "bad"));
+    row.append(btn("Delete person", () => change({ act: "delete", uid: r.uid }, "Delete @" + r.username + " and everything they posted?"), "bad"),
+      btn("Ignore", () => change({ act: "dismiss", uid: r.uid, cid: r.cid })));
     box.append(row);
     return box;
   });
-  const search = el("input", { placeholder: "Search name, @id, mail or user ID, then press Enter", value: word, onkeydown: safe(async e => { if (e.key === "Enter") { word = search.value; await load(); } }) });
-  const tabs = el("div", { className: "row" }, ...[["all", "All", c.users], ["verified", "Verified", c.verified], ["pending", "Pending", c.pending], ["rejected", "Rejected", c.rejected], ["changed", "Changed after verify"]]
-    .map(([key, name, n]) => btn(name + (n === undefined ? "" : " " + (n || 0)), safe(async () => { filter = key; await load(); }), filter === key ? "" : "soft")));
-  const when = t => new Date(t).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
-  const people = d.users.map(u => {
-    const box = el("div", { className: "box" }, el("b", { textContent: u.name }), "  @" + u.username + (u.admin ? "  · team" : ""),
-      el("div", { className: "dim", textContent: "User ID " + u.id + " · " + (u.email ? u.email + (u.mailok ? "" : " (not confirmed)") : "no mail") }),
-      el("span", { className: "tag " + u.status, textContent: u.status[0].toUpperCase() + u.status.slice(1) }),
-      u.changed ? el("span", { className: "tag flag", textContent: "Changed name/ID after verify" }) : null);
-    const past = d.history.filter(h => h.uid === u.id);
-    if (past.length) box.append(el("details", {}, el("summary", { textContent: "History (" + past.length + ")" }), ...past.map(h => el("div", { className: "dim",
-      textContent: when(h.at) + " · " + (h.field === "name" ? "Name: " + h.old + " → " + h.new : h.field === "id" ? "ID: @" + h.old + " → @" + h.new : h.new) }))));
-    const row = el("div", { className: "row" });
-    if (u.selfie) row.append(btn("See selfie", safe(async e => {
-      const p = await api("admin", { act: "selfie", uid: u.id });
-      e.target.remove(); box.append(el("img", { src: "data:image/jpeg;base64," + p.photo, alt: "Selfie" }));
-    }), "soft"));
-    if (u.status !== "verified") row.append(btn("Verify", () => act({ act: "verify", uid: u.id }, "Mark @" + u.username + " as verified?")));
-    if (u.status !== "rejected") row.append(btn("Reject", () => act({ act: "unverify", uid: u.id }, "Reject @" + u.username + "? They can try again with a new selfie."), "bad"));
-    if (d.owner && u.id !== d.me) row.append(btn(u.admin ? "Remove from team" : "Add to team", () => act({ act: "team", uid: u.id, on: !u.admin }, (u.admin ? "Remove @" : "Give dashboard access to @") + u.username + "?"), "soft"));
-    if (!u.admin) row.append(btn("Delete", () => act({ act: "delete", uid: u.id }, "Delete @" + u.username + " and everything they posted?"), "soft"));
-    box.append(row);
-    return box;
-  });
-  const none = t => el("div", { className: "dim", textContent: t });
-  app.replaceChildren(el("div", { className: "row" }, btn("Refresh", safe(() => load()), "soft"), btn("Log out", () => { token = ""; try { localStorage.removeItem("t"); } catch (x) {} say(); login(); }, "soft")),
-    nums, el("h2", { textContent: "Selfies waiting" }), ...(waiting.length ? waiting : [none("Nothing waiting.")]),
-    el("h2", { textContent: "Reports" }), ...(reports.length ? reports : [none("No reports.")]),
-    el("h2", { textContent: "People" }), tabs, search, ...(people.length ? people : [none("No one here.")]));
 }
-token ? safe(load)() : login();
+function draw() {
+  if (!data) return;
+  // Typing in the search box is left alone.
+  if (document.activeElement && document.activeElement.tagName === "INPUT") return;
+  const at = scrollY;
+  nav.replaceChildren(...[["new", "Selfies " + (data.counts.waiting || 0)], ["people", "People"], ["reports", "Reports " + (data.counts.reports || 0)]]
+    .map(([key, text]) => btn(text, () => { tab = key; draw(); scrollTo(0, 0); }, tab === key ? "on" : "")));
+  const body = tab === "new" ? selfies() : tab === "people" ? people() : reports();
+  app.replaceChildren(...body.filter(Boolean), el("div", { className: "row" }, btn("Refresh", () => load()), btn("Log out", logout)));
+  scrollTo(0, at);
+}
+token ? start() : login();
 </script></body></html>

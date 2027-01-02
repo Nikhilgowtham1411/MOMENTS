@@ -37,7 +37,7 @@ object Jump {
 
     fun read(intent: Intent?) {
         val to = intent?.getStringExtra("go").orEmpty()
-        if (to in listOf("chats", "nearby", "activity", "events") || to.startsWith("chat:")) route = to
+        if (to in listOf("chats", "nearby", "activity", "events", "review") || to.startsWith("chat:")) route = to
         if (intent?.getBooleanExtra("answer", false) == true) answer = true
         intent?.removeExtra("go"); intent?.removeExtra("answer")
     }

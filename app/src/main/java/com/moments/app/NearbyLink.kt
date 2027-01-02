@@ -149,8 +149,10 @@ object Link {
             if (result.status.isSuccess) {
                 online[id] = endpoint; error = ""
                 send(id, helloMessage())
-                store.posts.filter { it.mine }.take(8).forEach { send(id, postMessage(it)) }
-                store.stories.filter { it.mine }.take(3).forEach { send(id, storyMessage(it)) }
+                if (maySee(id)) {
+                    store.posts.filter { it.mine }.take(8).forEach { send(id, postMessage(it)) }
+                    store.stories.filter { it.mine }.take(3).forEach { send(id, storyMessage(it)) }
+                }
                 store.events.filter { it.mine && it.open }.take(10).forEach { send(id, eventMessage(it)) }
             } else { ends.remove(endpoint); later((3000L..7000L).random()) { connect(endpoint) } }
         }
@@ -240,8 +242,11 @@ object Link {
         Cloud.push(p)
         if (online.isEmpty()) return
         val m = postMessage(p)
-        online.keys.toList().forEach { send(it, m) }
+        online.keys.toList().filter(::maySee).forEach { send(it, m) }
     }
+
+    /** A private account hands its posts to accepted people only, nearby as well. */
+    private fun maySee(id: String) = !Cloud.locallyPrivate() || id in store.accepted || id in store.friends
 
     fun unshare(postId: Long) { Cloud.unpost(postId); online.keys.toList().forEach { send(it, msg("unpost").put("id", postId)) } }
     fun like(to: String, postId: Long, on: Boolean) { if (Cloud.isCloud(to)) Cloud.like(to, postId, on) else send(to, msg("like").put("id", postId).put("on", on)) }
@@ -306,7 +311,7 @@ object Link {
 
     private fun eventMessage(e: Event) = msg("event").put("id", e.id).put("n", e.title).put("o", e.online).put("w", e.where).put("h", e.host).put("v", e.video)
 
-    fun shareStory(s: Story) { Cloud.story(s); if (online.isNotEmpty()) storyMessage(s).let { m -> online.keys.toList().forEach { send(it, m) } } }
+    fun shareStory(s: Story) { Cloud.story(s); if (online.isNotEmpty()) storyMessage(s).let { m -> online.keys.toList().filter(::maySee).forEach { send(it, m) } } }
     fun shareEvent(e: Event) { if (e.open) Cloud.group(e); if (e.open) online.keys.toList().forEach { send(it, eventMessage(e)) } }
 
     fun friend(id: String) {

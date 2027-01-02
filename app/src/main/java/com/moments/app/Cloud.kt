@@ -349,12 +349,19 @@ object Cloud {
         sync()
     }
 
-    fun answer(id: String, yes: Boolean) = go {
-        call("answer", JSONObject().put("to", num(id)).put("ok", yes))
+    fun answer(id: String, yes: Boolean) {
+        if (!on) return
+        // The chat opens at once; the other phone hears about it a moment later.
         if (yes) { store.accept(id); Link.openNow = id }
+        go { call("answer", JSONObject().put("to", num(id)).put("ok", yes)) }
     }
 
-    fun friend(id: String) = go { call("friend", JSONObject().put("to", num(id))); sync() }
+    fun friend(id: String) {
+        if (!on) return
+        val adding = id in Link.friendWaiting
+        if (adding) { Link.friendWaiting.remove(id); store.addFriend(id) } else if (id !in Link.friendAsked) Link.friendAsked.add(id)
+        go { call("friend", JSONObject().put("to", num(id))); sync() }
+    }
 
     private suspend fun blob(data: ByteArray): String = withContext(Dispatchers.IO) {
         JSONObject(http("blob", data, "application/octet-stream", EXTRA).decodeToString()).getString("id")
@@ -468,15 +475,26 @@ object Cloud {
     private var checkState by mutableStateOf(0)
     val verifyState get() = if (checkFor == me && me != 0L) checkState else prefs.getInt("vstate_$me", -1)
     var woman by mutableStateOf(false); private set
+    var whyRejected by mutableStateOf(""); private set
+    /** Only accepted people see my posts, moments and card. Remembered for the nearby links too. */
+    var isPrivate by mutableStateOf(false); private set
+    suspend fun privacy(on: Boolean? = null) {
+        if (on == null) isPrivate = prefs.getBoolean("private", false)
+        val now = ext("privacy", JSONObject().apply { if (on != null) put("on", on) }).optBoolean("on")
+        isPrivate = now
+        prefs.edit().putBoolean("private", now).apply()
+    }
+    fun locallyPrivate() = on && prefs.getBoolean("private", false)
     var admin by mutableStateOf(false); private set
     var myState by mutableStateOf(0); private set
 
     private suspend fun saveReal(body: JSONObject) {
         val r = ext("verified", body)
+        whyRejected = r.optString("reason")
         woman = r.optBoolean("woman"); admin = r.optBoolean("admin"); myState = r.optInt("state")
         badges.remove(me)
-        // A man is verified by the live check itself; a woman's account once the admin has seen the selfie.
-        checkState = if (myState == 0 && !woman && r.optBoolean("ok")) 1 else myState
+        // The team gives every badge after looking at the selfie.
+        checkState = if (myState == 0 && r.optBoolean("ok")) 1 else myState
         checkFor = me
         prefs.edit().putInt("vstate_$me", checkState).apply()
     }
@@ -510,7 +528,7 @@ object Cloud {
         badges.remove(me)
     }
 
-    data class Mark(val username: String, val woman: Boolean, val state: Int)
+    data class Mark(val username: String, val woman: Boolean, val state: Int, val locked: Boolean = false)
     val badges = mutableStateMapOf<Long, Mark>()
     private val wanted = HashSet<Long>()
 
@@ -522,7 +540,7 @@ object Cloud {
         if (n in badges || !wanted.add(n)) return
         try {
             val o = ext("badges", JSONObject().put("ids", JSONArray().put(n))).optJSONObject("$n") ?: return
-            badges[n] = Mark(o.getString("username"), o.optBoolean("woman"), o.optInt("state"))
+            badges[n] = Mark(o.getString("username"), o.optBoolean("woman"), o.optInt("state"), o.optBoolean("locked"))
         } catch (e: CloudError) { } finally { wanted.remove(n) }
     }
 

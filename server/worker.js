@@ -36,9 +36,12 @@ async function target(db, me, id) {
 }
 const pair = (a, b) => a < b ? [a, b] : [b, a];
 const linkOf = (db, a, b) => one(db, "SELECT * FROM links WHERE a=? AND b=?", ...pair(a, b));
+// [col] is a private account that has not accepted the viewer (?1).
+const shut = col => "NOT (" + col + "!=?1 AND EXISTS(SELECT 1 FROM privates pv WHERE pv.uid=" + col + ") AND NOT EXISTS(SELECT 1 FROM links k WHERE k.a=min(?1," + col + ") AND k.b=max(?1," + col + ") AND k.state=1))";
 async function canSee(db, me, owner, cid) {
   owner = int(owner); cid = int(cid);
   if (await blockedEither(db, me.id, owner) || !await one(db, "SELECT 1 x FROM posts WHERE uid=? AND cid=?", owner, cid)) fail(404, "Post not found");
+  if (!await one(db, "SELECT 1 x WHERE " + shut("?2"), me.id, owner)) fail(404, "Post not found");
   return [owner, cid];
 }
 
@@ -137,14 +140,14 @@ const api = {
     const posts = await all(db, `SELECT p.uid,p.cid,p.text,p.link,p.media,u.name,
         (SELECT COUNT(*) FROM likes l WHERE l.owner=p.uid AND l.cid=p.cid) likes,
         EXISTS(SELECT 1 FROM likes l WHERE l.owner=p.uid AND l.cid=p.cid AND l.uid=?1) liked
-      FROM posts p JOIN users u ON u.id=p.uid WHERE ${unblocked("p.uid")}
+      FROM posts p JOIN users u ON u.id=p.uid WHERE ${unblocked("p.uid")} AND ${shut("p.uid")}
         AND NOT EXISTS(SELECT 1 FROM reports r WHERE r.uid=?1 AND r.other=p.uid AND r.cid=p.cid)
         AND (SELECT COUNT(*) FROM reports r WHERE r.other=p.uid AND r.cid=p.cid)<3
       ORDER BY p.at DESC LIMIT 30`, me.id);
     const comments = posts.length ? await all(db, `SELECT c.owner,c.cid,c.text,u.name FROM comments c JOIN users u ON u.id=c.uid
-      WHERE c.at>=0 AND (c.owner,c.cid) IN (SELECT uid,cid FROM posts ORDER BY at DESC LIMIT 30) AND ${unblocked("c.uid")} ORDER BY c.id DESC LIMIT 300`, me.id) : [];
+      WHERE c.at>=0 AND (c.owner,c.cid) IN (SELECT uid,cid FROM posts ORDER BY at DESC LIMIT 30) AND ${unblocked("c.uid")} AND ${shut("c.owner")} ORDER BY c.id DESC LIMIT 300`, me.id) : [];
     const stories = await all(db, `SELECT s.uid,s.cid,s.photo,s.song,s.filter,u.name FROM stories s JOIN users u ON u.id=s.uid
-      WHERE s.at>?2 AND s.uid!=?1 AND ${unblocked("s.uid")} ORDER BY s.at DESC LIMIT 20`, me.id, Date.now() - DAY);
+      WHERE s.at>?2 AND s.uid!=?1 AND ${unblocked("s.uid")} AND ${shut("s.uid")} ORDER BY s.at DESC LIMIT 20`, me.id, Date.now() - DAY);
     const groups = await all(db, `SELECT g.id,g.uid,g.title,g.online,g.video,g.place,u.name FROM groups g JOIN users u ON u.id=g.uid
       WHERE g.at>?2 AND g.uid!=?1 AND ${unblocked("g.uid")} ORDER BY g.at DESC LIMIT 20`, me.id, Date.now() - 7 * DAY);
     return { posts, comments: comments.reverse(), stories, groups };

@@ -39,6 +39,8 @@ class MainActivity : ComponentActivity() {
         val bars = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         enableEdgeToEdge(bars, bars)
         val store = Shared.store(applicationContext)
+        // No screenshots or screen recordings of people's posts, cards and chats.
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         Notes.channels(applicationContext)
         Notes.schedule(applicationContext)
         getSystemService(android.app.NotificationManager::class.java).deleteNotificationChannel("pulse")
@@ -98,7 +100,10 @@ private fun App(store: Store) {
                 LaunchedEffect(Cloud.on, store.showNearby) { runCatching { Near.arrive(context) } }
                 LaunchedEffect(Jump.route) {
                     val to = Jump.route
-                    if (to.isNotEmpty()) { Jump.route = ""; if (to in tabs.map { it.first }) tab(to) else go(to) }
+                    if (to == "review") {
+                        Jump.route = ""
+                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://moments-team.pages.dev/")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                    } else if (to.isNotEmpty()) { Jump.route = ""; if (to in tabs.map { it.first }) tab(to) else go(to) }
                 }
                 LaunchedEffect(Link.openNow) { Link.openNow?.let { Link.openNow = null; go("chat:$it") } }
                 // Phone to phone requests have no rocket to wait in, so they still ask straight away.
@@ -121,6 +126,7 @@ private fun App(store: Store) {
                                 r == "explore" -> Explore(store, ::back, ::person) { go("chat:$it") }
                                 r == "me" -> Column(Modifier.fillMaxSize()) {
                                     VerifyStrip { go("verify") }
+                                    PrivacyRow()
                                     Box(Modifier.weight(1f)) { CardWeb(store, null, { go("create") }) { go("activity") } }
                                 }
                                 r == "verify" -> VerifyScreen(store, ::back)

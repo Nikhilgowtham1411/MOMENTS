@@ -31,8 +31,8 @@ private fun hues(name: String): Brush {
 }
 
 /** Fades and lifts in, one after another. */
-private fun Modifier.enter(ms: Long, order: Int) = graphicsLayer {
-    val q = ((ms - order * 70f) / 300f).coerceIn(0f, 1f)
+private fun Modifier.enter(ms: State<Long>, order: Int) = graphicsLayer {
+    val q = ((ms.value - order * 70f) / 300f).coerceIn(0f, 1f)
     val e = 1f - (1f - q) * (1f - q)
     alpha = e; translationY = (1f - e) * 40f; scaleX = 0.92f + 0.08f * e; scaleY = scaleX
 }
@@ -51,7 +51,7 @@ private fun SheetTitle(title: String, sub: String) {
 fun Echoes(store: Store, post: Post, comments: List<Comment>, close: () -> Unit) {
     var text by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
-    val time by rememberClock()
+    val time = rememberClock()
     fun send(words: String) {
         if (words.isBlank()) return
         if (Link.comment(post, words.trim())) { text = ""; note = "" }
@@ -98,7 +98,7 @@ fun Echoes(store: Store, post: Post, comments: List<Comment>, close: () -> Unit)
 @Composable
 fun SendToChat(store: Store, post: Post, close: () -> Unit) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    val time by rememberClock()
+    val time = rememberClock()
     val picked = remember { mutableStateListOf<String>() }
     var word by remember { mutableStateOf("") }
     val friends = store.accepted.filter { Link.reachable(it) && it !in store.blocked && it in store.peers }

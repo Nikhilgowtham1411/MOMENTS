@@ -59,6 +59,7 @@ fun ActivityScreen(store: Store, onBack: () -> Unit, onPerson: (String) -> Unit)
                     LaunchedEffect(Unit) { runCatching { Cloud.checkReal() } }
                     if (Cloud.admin) ReviewQueue()
                 }
+                TermsLink()
                 BigButton("Log out", color = Panel, content = Rose) { Cloud.logout(); store.logout(); Link.refresh() }
                 if (Cloud.on) DeleteAccount(store)
             }
