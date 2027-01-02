@@ -16,7 +16,7 @@ import androidx.compose.ui.unit.sp
 
 /** The four badges: name, colour, what it means and what to do. */
 private val badges = listOf(
-    Triple("✓ Verified", 0xFF5BE38B, "The Moments team looked at your live selfie and approved it. The badge shows on your ID and posts. If you change your name or ID, the badge is removed and you send a new selfie."),
+    Triple("✓ Verified", 0xFF5BE38B, "The Moments team looked at your live selfie and approved it. The badge shows on your ID and posts. Changing your ID is fine. If you change your name or profile photo, the team may look again and can reject an account that no longer matches the selfie."),
     Triple("◔ Processing", 0xFFFFD45A, "Your selfie reached the team and is waiting for a person to check it. Nothing for you to do."),
     Triple("… Pending", 0xFFFFB04D, "No selfie sent yet, or it has to be sent again. Open My ID and tap Verify now."),
     Triple("✕ Rejected", 0xFFFF5C74, "The selfie could not be approved. The reason is shown on My ID. Fix it and tap Try again, as many times as you need. Common reasons: face not clear, name does not match the person, not a real live face, looks under 18."),

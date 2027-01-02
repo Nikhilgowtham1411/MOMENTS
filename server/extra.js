@@ -82,6 +82,7 @@ async function judge(env, me, uid, ok, reason) {
       : q(env, "INSERT INTO reviews(uid,state,photo,at) VALUES(?1,3,'',?2) ON CONFLICT(uid) DO UPDATE SET state=3,at=?2", uid, now),
     ok ? q(env, "INSERT OR REPLACE INTO verified(uid,at) VALUES(?,?)", uid, now) : q(env, "DELETE FROM verified WHERE uid=?", uid),
     ok ? q(env, "DELETE FROM strikes WHERE uid=?", uid) : q(env, "INSERT OR REPLACE INTO strikes(uid,at,reason) VALUES(?,?,?)", uid, now, reason || "")]);
+  await q(env, "DELETE FROM flags WHERE uid=?", uid).run();
   await log(env, uid, (ok ? "Approved by @" : "Rejected by @") + (by ? by.username : me) + (!ok && reason ? ": " + reason : ""));
 }
 
@@ -276,9 +277,18 @@ const api = {
   async queue(env, me, b) {
     if (!await q(env, "SELECT 1 x FROM admins WHERE uid=?", me).first()) return json({ error: "Not allowed" }, 403);
     // The team app asks only how many are waiting.
-    if (b.count === true) return json(await q(env, "SELECT count(*) n, coalesce(max(at),0) at FROM reviews WHERE state=2 AND photo!=''").first());
+    if (b.count === true) return json(await q(env, "SELECT count(*) n, coalesce(max(at),0) at FROM (SELECT at FROM reviews WHERE state=2 AND photo!='' UNION ALL SELECT at FROM flags)").first());
     const rows = (await q(env, "SELECT r.uid, u.name, u.username, u.gender, r.at, r.photo, m.email FROM reviews r JOIN users u ON u.id=r.uid LEFT JOIN mails m ON m.uid=u.id WHERE r.state=2 AND r.photo!='' ORDER BY r.at LIMIT 10").all()).results;
-    return json({ list: rows });
+    // Verified accounts that changed their name or picture since. Nothing happens to them unless the team says so.
+    const flags = (await q(env, "SELECT f.uid, f.was, f.at, u.name, u.username, u.gender, u.photo, m.email FROM flags f JOIN users u ON u.id=f.uid LEFT JOIN mails m ON m.uid=u.id ORDER BY f.at LIMIT 10").all()).results;
+    for (const f of flags) {
+      const m = f.photo ? await q(env, "SELECT data FROM media WHERE id=?", f.photo).first() : null;
+      const bytes = m ? new Uint8Array(m.data) : [];
+      let s = "";
+      for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode(...bytes.subarray(i, i + 8192));
+      f.photo = btoa(s);
+    }
+    return json({ list: rows, flags });
   },
   // The picture is erased the moment a decision is made.
   async decide(env, me, b) {
@@ -359,7 +369,9 @@ const api = {
     }
     await forget(env);
     const owner = (await q(env, "SELECT username FROM users WHERE id=?", me).first())?.username === "moments";
-    if (b.act === "verify" || b.act === "unverify") {
+    if (b.act === "fine") {
+      await q(env, "DELETE FROM flags WHERE uid=?", uid).run();
+    } else if (b.act === "verify" || b.act === "unverify") {
       await judge(env, me, uid, b.act === "verify", str(b.reason, 200));
     } else if (b.act === "team") {
       // Only the official account chooses who else may open the dashboard.
